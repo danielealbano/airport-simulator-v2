@@ -15,15 +15,14 @@ type FlightSchedule struct {
 }
 
 // NewFlightScheduleFromGates creates a flight schedule from gate node IDs.
-func NewFlightScheduleFromGates(gates []int, baseDepartSec float32, spreadSec float32, r *rand.Rand) *FlightSchedule {
+// All flights depart at the same time.
+func NewFlightScheduleFromGates(gates []int, departSec float32, _ *rand.Rand) *FlightSchedule {
 	flights := make([]Flight, len(gates))
 	for i, gateID := range gates {
-		// Stagger departure times
-		offset := r.Float32() * spreadSec
 		flights[i] = Flight{
 			ID:          i,
 			GateNode:    gateID,
-			DepartAtSec: baseDepartSec + offset,
+			DepartAtSec: departSec,
 		}
 	}
 	return &FlightSchedule{Flights: flights}

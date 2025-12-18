@@ -125,9 +125,7 @@ func TestBuildStateDTO(t *testing.T) {
 
 	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	// Use arrival params that make all agents arrive immediately
-	// arriveMinAdv and arriveMaxAdv must be >= max departure time (2700+600=3300)
-	simEnv := env.NewEnv(ap, 10, 42, 2700, 10*60, 3600, 3600, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 10, 42, 3600, weather, false, rewCfg)
 
 	state := BuildStateDTO(
 		simEnv, ap,
@@ -177,7 +175,7 @@ func TestBuildStateDTOAgentPositions(t *testing.T) {
 
 	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 2700, 10*60, 30*60, 45*60, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
 
 	state := BuildStateDTO(
 		simEnv, ap,

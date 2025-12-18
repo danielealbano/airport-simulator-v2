@@ -50,15 +50,12 @@ type Trainer struct {
 
 // TrainerCfg holds training-specific configuration.
 type TrainerCfg struct {
-	Episodes         int
-	MaxSimSec        float64
-	DtSec            float64
-	NumAgents        int
-	DepartAfterSec   float64
-	DepartSpreadSec  float64
-	ArriveMinAdvSec  float64
-	ArriveMaxAdvSec  float64
-	WalkPath         bool
+	Episodes       int
+	MaxSimSec      float64
+	DtSec          float64
+	NumAgents      int
+	DepartAfterSec float64
+	WalkPath       bool
 
 	// DQN
 	Warmup           int
@@ -156,8 +153,7 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 	weather := env.DefaultWeather()
 	simEnv := env.NewEnv(
 		ap, t.TrainCfg.NumAgents, t.seed+int64(totalEp*1337),
-		float32(t.TrainCfg.DepartAfterSec), float32(t.TrainCfg.DepartSpreadSec),
-		float32(t.TrainCfg.ArriveMinAdvSec), float32(t.TrainCfg.ArriveMaxAdvSec),
+		float32(t.TrainCfg.DepartAfterSec),
 		weather, t.TrainCfg.WalkPath, t.RewardCfg,
 	)
 

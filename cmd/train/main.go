@@ -24,14 +24,11 @@ func main() {
 		phaseStr = flag.String("phase", "full", "curriculum phase: checkin|security|gate|full")
 
 		episodes  = flag.Int("episodes", 200, "episodes per run")
-		maxSimSec = flag.Float64("max-sim-sec", 6*60*60, "max sim seconds per episode")
+		maxSimSec = flag.Float64("max-sim-sec", 60*60, "max sim seconds per episode")
 		dtSec     = flag.Float64("dt-sec", config.BaseStepSec, "simulation tick seconds")
 
-		numAgents    = flag.Int("agents", 128, "agents per episode")
-		departAfter  = flag.Float64("depart-after-sec", 60*60, "minimum flight departure time")
-		departSpread = flag.Float64("depart-spread-sec", 5*60*60, "flight departure spread")
-		arriveMinAdv = flag.Float64("arrive-min-adv-sec", 60*60, "minimum arrival advance (before flight)")
-		arriveMaxAdv = flag.Float64("arrive-max-adv-sec", 3*60*60, "maximum arrival advance (before flight)")
+		numAgents   = flag.Int("agents", 128, "agents per episode")
+		departAfter = flag.Float64("depart-after-sec", 60*60, "flight departure time")
 
 		// DQN
 		replayCap        = flag.Int("replay", 20000, "replay buffer capacity")
@@ -127,9 +124,6 @@ func main() {
 		DtSec:            *dtSec,
 		NumAgents:        *numAgents,
 		DepartAfterSec:   *departAfter,
-		DepartSpreadSec:  *departSpread,
-		ArriveMinAdvSec:  *arriveMinAdv,
-		ArriveMaxAdvSec:  *arriveMaxAdv,
 		WalkPath:         *walkPath,
 		Warmup:           *warmup,
 		BatchSize:        *batchSize,

@@ -47,7 +47,8 @@ func pow32(x, y float32) float32 {
 }
 
 // NewEnv creates a new environment.
-func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec, departSpreadSec, arriveMinAdvSec, arriveMaxAdvSec float32, weather Weather, walkPath bool, rewCfg config.RewardCfg) *Env {
+// All agents start at time 0, flights depart at departAfterSec.
+func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float32, weather Weather, walkPath bool, rewCfg config.RewardCfg) *Env {
 	r := rand.New(rand.NewSource(seed))
 
 	env := &Env{
@@ -62,15 +63,19 @@ func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec, depa
 		rand:     r,
 	}
 
-	// Build flight schedule from gates (no more plane nodes)
+	// Build flight schedule from gates - all flights depart at same time
 	gates := ap.GetNodesByTypeZone(airport.ZoneAirside, airport.NodeGate)
-	env.Flights = NewFlightScheduleFromGates(gates, departAfterSec, departSpreadSec, r)
+	env.Flights = NewFlightScheduleFromGates(gates, departAfterSec, r)
 
 	// Get spawn and assignment nodes
 	dropNodes := collectDropNodes(ap)
 	entrances := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeEntrance)
 	checkins := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeCheckin)
 	secEntries := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeSecurityEntry)
+
+	// All agents start at time 0, get same initial score based on wait time to departure
+	waitHours := departAfterSec / 3600.0
+	startingScore := rewCfg.StartingScoreBase * pow32(waitHours, rewCfg.StartingScoreExponent)
 
 	for i := 0; i < numAgents; i++ {
 		// Spawn at random drop node (bus/car/taxi)
@@ -82,18 +87,8 @@ func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec, depa
 		// Assign flight (gate is the final destination)
 		flightID, gateNode, departAt := env.Flights.AssignFlight(r)
 
-		// Calculate arrival time: random between (departAt - maxAdv) and (departAt - minAdv)
-		// Clamped to 0 at minimum (can't arrive before simulation starts)
-		earliestArrival := maxf(0, departAt-arriveMaxAdvSec)
-		latestArrival := maxf(0, departAt-arriveMinAdvSec)
-		arrivalTime := earliestArrival + r.Float32()*(latestArrival-earliestArrival)
-
 		// Create profile first to get smoker level for needs initialization
 		profile := randomProfile(r)
-
-		// Calculate starting score based on expected wait time
-		waitHours := (departAt - arrivalTime) / 3600.0
-		startingScore := rewCfg.StartingScoreBase * pow32(waitHours, rewCfg.StartingScoreExponent)
 
 		env.Agents[i] = agent.Agent{
 			ID:           i,
@@ -108,11 +103,11 @@ func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec, depa
 			GateNode:     gateNode,
 			FlightID:     flightID,
 			DepartAtSec:  departAt,
-			ArrivesAtSec: arrivalTime,
-			Arrived:      arrivalTime == 0, // If arrival is 0, they start arrived
+			ArrivesAtSec: 0, // All agents start at time 0
+			Arrived:      true,
 			Needs:        randomNeeds(r, profile.SmokerLevel),
 			Profile:      profile,
-			InQueueNode:  -1, // Not in any queue initially
+			InQueueNode:  -1,
 			Score:        startingScore,
 		}
 	}

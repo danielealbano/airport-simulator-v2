@@ -12,7 +12,7 @@ func TestNewEnv(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 
-	env := NewEnv(ap, 10, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 10, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	if len(env.Agents) != 10 {
 		t.Errorf("expected 10 agents, got %d", len(env.Agents))
@@ -34,7 +34,7 @@ func TestNewEnv(t *testing.T) {
 func TestEnvTick(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 5, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 5, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	initialTime := env.NowSec
@@ -55,10 +55,10 @@ func TestEnvTick(t *testing.T) {
 func TestEnvFlightMissed(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 100, 10*60, 30, 60, DefaultWeather(), false, config.DefaultRewardCfg()) // Very short departure time
+	env := NewEnv(ap, 1, 42, 100, DefaultWeather(), false, config.DefaultRewardCfg()) // Very short departure time
 	needsCfg := config.DefaultNeedsCfg()
 
-	// Get actual departure time (includes random spread)
+	// Get actual departure time
 	departTime := env.Agents[0].DepartAtSec
 
 	// Tick past departure
@@ -75,7 +75,7 @@ func TestEnvFlightMissed(t *testing.T) {
 func TestStartWalking(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	target := a.CheckinNode
@@ -96,7 +96,7 @@ func TestStartWalking(t *testing.T) {
 func TestWalkingProgress(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -115,7 +115,7 @@ func TestWalkingProgress(t *testing.T) {
 func TestStartTask(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	env.StartTask(a, agent.ActWait, a.PosNode)
@@ -131,7 +131,7 @@ func TestStartTask(t *testing.T) {
 func TestFinishTask_Food(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -155,7 +155,7 @@ func TestFinishTask_Food(t *testing.T) {
 func TestFinishTask_PeeOnGround(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -182,7 +182,7 @@ func TestFinishTask_PeeOnGround(t *testing.T) {
 func TestStageProgress_Entrance(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -205,7 +205,7 @@ func TestStageProgress_Entrance(t *testing.T) {
 func TestStageProgress_Checkin(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -229,7 +229,7 @@ func TestStageProgress_Checkin(t *testing.T) {
 func TestChooseTargetForAction(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -265,7 +265,7 @@ func TestChooseTargetForAction(t *testing.T) {
 func TestHasNearbyAgents(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 2, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 2, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -287,7 +287,7 @@ func TestHasNearbyAgents(t *testing.T) {
 func TestAllDone(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 2, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 2, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	if env.AllDone() {
 		t.Error("not all agents should be done initially")
@@ -305,7 +305,7 @@ func TestAllDone(t *testing.T) {
 func TestObserve(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	legal := make([]bool, agent.ActionCount)
@@ -363,7 +363,7 @@ func TestIsInQueue(t *testing.T) {
 func TestCanAbandonQueue_Security(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -385,7 +385,7 @@ func TestCanAbandonQueue_Security(t *testing.T) {
 func TestCanAbandonQueue_POI(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -408,7 +408,7 @@ func TestCanAbandonQueue_POI(t *testing.T) {
 func TestCanAbandonQueue_AtFront(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -431,7 +431,7 @@ func TestCanAbandonQueue_AtFront(t *testing.T) {
 func TestCanAbandonQueue_Checkin(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -448,7 +448,7 @@ func TestCanAbandonQueue_Checkin(t *testing.T) {
 func TestAbandonQueue_RemovesFromQueue(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	rewCfg := config.DefaultRewardCfg()
 
 	a := &env.Agents[0]
@@ -496,7 +496,7 @@ func TestAbandonQueue_RemovesFromQueue(t *testing.T) {
 func TestAbandonQueue_Penalties(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	rewCfg := config.DefaultRewardCfg()
 
 	a := &env.Agents[0]
@@ -538,7 +538,7 @@ func TestAbandonQueue_Penalties(t *testing.T) {
 func TestStartTask_SetsQueueNode(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -568,7 +568,7 @@ func TestStartTask_SetsQueueNode(t *testing.T) {
 func TestStartTask_NonQueueTask(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -583,7 +583,7 @@ func TestStartTask_NonQueueTask(t *testing.T) {
 func TestStartTask_ProgressActionsJoinQueue(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 2, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 2, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	a2 := &env.Agents[1]
@@ -650,7 +650,7 @@ func TestStartTask_ProgressActionsJoinQueue(t *testing.T) {
 func TestFinishTask_ClearsQueueNode(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -682,7 +682,7 @@ func TestFinishTask_ClearsQueueNode(t *testing.T) {
 func TestQueuePosition(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 3, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 3, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	// Get a food node
 	foodNodes := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeFood)
@@ -718,7 +718,7 @@ func TestQueuePosition(t *testing.T) {
 func TestQueueWaitedSec(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -755,7 +755,7 @@ func TestQueueDecisionInterval(t *testing.T) {
 func TestObserve_QueueState(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	legal := make([]bool, agent.ActionCount)
@@ -796,7 +796,7 @@ func TestObserve_QueueState(t *testing.T) {
 func TestChooseTargetForAction_PostSecurityCannotGetLandsideTarget(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -837,7 +837,7 @@ func TestChooseTargetForAction_PostSecurityCannotGetLandsideTarget(t *testing.T)
 func TestUpdateWalking_PostSecurityCannotWalkToLandside(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -885,7 +885,7 @@ func TestUpdateWalking_PostSecurityCannotWalkToLandside(t *testing.T) {
 func TestCheckStageProgress_SecurityOnlyAdvancesIfExitFound(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -930,7 +930,7 @@ func TestCheckStageProgress_SecurityOnlyAdvancesIfExitFound(t *testing.T) {
 func TestPostSecurityAgentStaysInAirside(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -987,7 +987,7 @@ func TestPostSecurityAgentStaysInAirside(t *testing.T) {
 func TestStartWalking_WalkPathMode(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), true, config.DefaultRewardCfg()) // walkPath = true
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), true, config.DefaultRewardCfg()) // walkPath = true
 
 	a := &env.Agents[0]
 	target := a.CheckinNode
@@ -1017,7 +1017,7 @@ func TestStartWalking_WalkPathMode(t *testing.T) {
 func TestStartWalking_DirectMode(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg()) // walkPath = false
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg()) // walkPath = false
 
 	a := &env.Agents[0]
 	target := a.CheckinNode
@@ -1043,7 +1043,7 @@ func TestStartWalking_DirectMode(t *testing.T) {
 func TestWalkingProgress_WalkPathMode(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), true, config.DefaultRewardCfg()) // walkPath = true
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), true, config.DefaultRewardCfg()) // walkPath = true
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -1078,7 +1078,7 @@ func TestWalkingProgress_WalkPathMode(t *testing.T) {
 func TestStartTask_ProgressAtCheckin_JoinsQueue(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	checkinNode := a.CheckinNode
@@ -1109,7 +1109,7 @@ func TestStartTask_ProgressAtCheckin_JoinsQueue(t *testing.T) {
 func TestStartTask_ProgressAtSecurity_JoinsQueue(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	secEntry := a.SecEntry
@@ -1135,7 +1135,7 @@ func TestStartTask_ProgressAtSecurity_JoinsQueue(t *testing.T) {
 func TestStartTask_ProgressAtGate_JoinsQueue(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	gateNode := a.GateNode
@@ -1165,7 +1165,7 @@ func TestStartTask_ProgressAtGate_JoinsQueue(t *testing.T) {
 func TestTopFoodCandidates_ReturnsCandidates(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	// Move agent to landside where food is available
@@ -1192,7 +1192,7 @@ func TestTopFoodCandidates_ReturnsCandidates(t *testing.T) {
 func TestTopFoodCandidates_PreferredCuisineRanksHigher(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -1243,7 +1243,7 @@ func TestTopFoodCandidates_PreferredCuisineRanksHigher(t *testing.T) {
 func TestChooseTargetForAction_Food_UsesWeightedSelection(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 45*60, 10*60, 30*60, 45*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 

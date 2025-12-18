@@ -56,7 +56,7 @@ func DefaultRewardCfg() RewardCfg {
 		QueueAbandonGate:    -1.5, // Major penalty for gate
 
 		StartingScoreBase:     4.0,
-		StartingScoreExponent: 1.3,
+		StartingScoreExponent: 1.0,
 	}
 }
 
