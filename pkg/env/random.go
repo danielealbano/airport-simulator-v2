@@ -1,0 +1,101 @@
+package env
+
+import (
+	"math/rand"
+
+	"github.com/danielealbano/airport-simulator/pkg/agent"
+	"github.com/danielealbano/airport-simulator/pkg/airport"
+)
+
+// collectDropNodes gathers all drop node types from the outside zone.
+func collectDropNodes(ap *airport.Airport) []int {
+	drops := make([]int, 0)
+	drops = append(drops, ap.GetNodesByTypeZone(airport.ZoneOutside, airport.NodeBusDrop)...)
+	drops = append(drops, ap.GetNodesByTypeZone(airport.ZoneOutside, airport.NodeCarDrop)...)
+	drops = append(drops, ap.GetNodesByTypeZone(airport.ZoneOutside, airport.NodeTaxiDrop)...)
+	return drops
+}
+
+func randomNeeds(r *rand.Rand, smokerLevel float32) agent.Needs {
+	smoke := float32(0)
+	if smokerLevel > 0 {
+		smoke = clamp01(r.Float32() * 0.3 * smokerLevel)
+	}
+	return agent.Needs{
+		Hunger: clamp01(r.Float32() * 0.5),
+		Thirst: clamp01(r.Float32() * 0.5),
+		Pee:    clamp01(r.Float32() * 0.4),
+		Poo:    clamp01(r.Float32() * 0.3),
+		Tired:  clamp01(r.Float32() * 0.4),
+		Social: clamp01(r.Float32() * 0.4),
+		Panic:  clamp01(r.Float32() * 0.2),
+		Smoke:  smoke,
+	}
+}
+
+func randomProfile(r *rand.Rand) agent.Profile {
+	p := agent.Profile{
+		Introvert:   r.Float32(),
+		StressProne: r.Float32(),
+		Patience:    r.Float32(),
+		WorkType:    agent.WorkType(r.Intn(3)),
+		SmokerLevel: randomSmokerLevel(r),
+	}
+	for i := 0; i < int(agent.CuisineCount); i++ {
+		p.FoodPrefs[i] = r.Float32()
+	}
+	return p
+}
+
+// randomSmokerLevel assigns smoker level: ~70% non, ~15% light, ~10% medium, ~5% heavy
+func randomSmokerLevel(r *rand.Rand) float32 {
+	roll := r.Float32()
+	switch {
+	case roll < 0.70:
+		return 0.0
+	case roll < 0.85:
+		return 0.3
+	case roll < 0.95:
+		return 0.6
+	default:
+		return 1.0
+	}
+}
+
+// randomGender assigns gender: ~50% male, ~48% female, ~2% other
+func randomGender(r *rand.Rand) agent.Gender {
+	roll := r.Float32()
+	switch {
+	case roll < 0.50:
+		return agent.GenderMale
+	case roll < 0.98:
+		return agent.GenderFemale
+	default:
+		return agent.GenderOther
+	}
+}
+
+// randomAge returns a weighted random age favoring business travelers (25-55).
+// Distribution: 5% child (5-12), 15% young adult (18-25), 45% adult (26-45),
+// 25% middle age (46-60), 10% senior (61-80)
+func randomAge(r *rand.Rand) int {
+	roll := r.Float32()
+	switch {
+	case roll < 0.05:
+		// Child: 5-12
+		return 5 + r.Intn(8)
+	case roll < 0.20:
+		// Young adult: 18-25
+		return 18 + r.Intn(8)
+	case roll < 0.65:
+		// Adult: 26-45
+		return 26 + r.Intn(20)
+	case roll < 0.90:
+		// Middle age: 46-60
+		return 46 + r.Intn(15)
+	default:
+		// Senior: 61-80
+		return 61 + r.Intn(20)
+	}
+}
+

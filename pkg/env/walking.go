@@ -1,0 +1,142 @@
+package env
+
+import (
+	"math"
+
+	"github.com/danielealbano/airport-simulator/pkg/agent"
+	"github.com/danielealbano/airport-simulator/pkg/airport"
+)
+
+// StartWalking begins walking to a destination.
+func (e *Env) StartWalking(a *agent.Agent, toNode int) {
+	d := e.Airport.Distance(a.PosNode, toNode)
+	if math.IsInf(float64(d), 1) {
+		return // Unreachable
+	}
+
+	if e.WalkPath {
+		// Path mode: compute full path through waypoints
+		path := e.Airport.ShortestPath(a.PosNode, toNode)
+		if path == nil || len(path) < 2 {
+			return // No valid path
+		}
+
+		// Calculate first segment length
+		segLen := e.segmentDist(path[0], path[1])
+
+		a.Walking = agent.WalkState{
+			Active:     true,
+			Path:       path,
+			PathIdx:    0,
+			FromNode:   path[0],
+			ToNode:     path[1],
+			Progress:   0,
+			TotalDist:  d,
+			SegmentLen: segLen,
+		}
+	} else {
+		// Direct mode: single segment from start to end
+		a.Walking = agent.WalkState{
+			Active:    true,
+			FromNode:  a.PosNode,
+			ToNode:    toNode,
+			Progress:  0,
+			TotalDist: d,
+		}
+	}
+}
+
+func (e *Env) updateWalking(a *agent.Agent, dt float32) {
+	if !a.Walking.Active {
+		return
+	}
+
+	speed := float32(1.6) * a.AgeModifierWalkSpeed() // m/s base walking speed adjusted for age
+	speed *= 1 - a.Needs.Tired*0.3
+
+	a.Walking.ElapsedSec += dt
+	traveled := speed * dt
+
+	// Path mode: walk segment-by-segment through waypoints
+	if len(a.Walking.Path) > 1 {
+		// Progress on current segment
+		if a.Walking.SegmentLen > 0 {
+			a.Walking.Progress += traveled / a.Walking.SegmentLen
+		} else {
+			a.Walking.Progress = 1.0
+		}
+
+		// Move to next segment when current is done
+		for a.Walking.Progress >= 1.0 && a.Walking.PathIdx < len(a.Walking.Path)-1 {
+			// Calculate overflow distance before moving to next segment
+			overflowProgress := a.Walking.Progress - 1.0
+			oldSegmentLen := a.Walking.SegmentLen
+			overflowDist := overflowProgress * oldSegmentLen
+
+			// Arrived at next node in path
+			nextNode := a.Walking.Path[a.Walking.PathIdx+1]
+			destZone := e.Airport.Nodes[nextNode].Zone
+
+			// GUARD: Post-security agents cannot walk to landside
+			if a.Stage >= agent.StageToGate && destZone == airport.ZoneLandside {
+				a.Walking = agent.WalkState{}
+				return
+			}
+
+			a.PosNode = nextNode
+			a.Zone = destZone
+			a.Walking.PathIdx++
+
+			// Check if we've reached the final destination
+			if a.Walking.PathIdx >= len(a.Walking.Path)-1 {
+				a.Walking = agent.WalkState{}
+				return
+			}
+
+			// Setup next segment
+			fromNode := a.Walking.Path[a.Walking.PathIdx]
+			toNode := a.Walking.Path[a.Walking.PathIdx+1]
+			a.Walking.FromNode = fromNode
+			a.Walking.ToNode = toNode
+			a.Walking.SegmentLen = e.segmentDist(fromNode, toNode)
+
+			// Convert overflow distance to progress on new segment
+			if a.Walking.SegmentLen > 0 {
+				a.Walking.Progress = overflowDist / a.Walking.SegmentLen
+			} else {
+				a.Walking.Progress = 1.0 // Zero-length segment, skip it
+			}
+		}
+	} else {
+		// Direct mode: single segment from start to end
+		a.Walking.Progress += traveled / a.Walking.TotalDist
+
+		if a.Walking.Progress >= 1.0 {
+			destZone := e.Airport.Nodes[a.Walking.ToNode].Zone
+
+			// GUARD: Post-security agents cannot walk to landside
+			if a.Stage >= agent.StageToGate && destZone == airport.ZoneLandside {
+				a.Walking = agent.WalkState{}
+				return
+			}
+
+			a.PosNode = a.Walking.ToNode
+			a.Zone = destZone
+			a.Walking = agent.WalkState{}
+		}
+	}
+}
+
+// segmentDist returns the distance between two adjacent nodes.
+func (e *Env) segmentDist(from, to int) float32 {
+	for _, edge := range e.Airport.Adj[from] {
+		if edge.To == to {
+			return edge.Length
+		}
+	}
+	// Fallback to euclidean if edge not found
+	n1, n2 := e.Airport.Nodes[from], e.Airport.Nodes[to]
+	dx, dy := n2.X-n1.X, n2.Y-n1.Y
+	return float32(math.Sqrt(float64(dx*dx + dy*dy)))
+}
+

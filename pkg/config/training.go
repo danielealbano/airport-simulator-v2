@@ -1,5 +1,7 @@
 package config
 
+import "errors"
+
 // TrainingCfg holds DQN training configuration.
 type TrainingCfg struct {
 	// Episodes and simulation
@@ -58,4 +60,56 @@ func DefaultTrainingCfg() TrainingCfg {
 
 // BaseStepSec is the base time step for discount calculation.
 const BaseStepSec = 5.0
+
+// Validate checks that all TrainingCfg values are sensible.
+func (c TrainingCfg) Validate() error {
+	if c.Episodes <= 0 {
+		return errors.New("Episodes must be positive")
+	}
+	if c.MaxSimSec <= 0 {
+		return errors.New("MaxSimSec must be positive")
+	}
+	if c.DtSec <= 0 {
+		return errors.New("DtSec must be positive")
+	}
+	if c.NumAgents <= 0 {
+		return errors.New("NumAgents must be positive")
+	}
+
+	// DQN parameters
+	if c.ReplayCap <= 0 {
+		return errors.New("ReplayCap must be positive")
+	}
+	if c.BatchSize <= 0 {
+		return errors.New("BatchSize must be positive")
+	}
+	if c.TrainEvery <= 0 {
+		return errors.New("TrainEvery must be positive")
+	}
+	if c.TargetEvery <= 0 {
+		return errors.New("TargetEvery must be positive")
+	}
+
+	// Gamma must be in [0, 1]
+	if c.Gamma < 0 || c.Gamma > 1 {
+		return errors.New("Gamma must be in range [0, 1]")
+	}
+
+	// Epsilon values must be in [0, 1] and EpsStart >= EpsEnd
+	if c.EpsStart < 0 || c.EpsStart > 1 {
+		return errors.New("EpsStart must be in range [0, 1]")
+	}
+	if c.EpsEnd < 0 || c.EpsEnd > 1 {
+		return errors.New("EpsEnd must be in range [0, 1]")
+	}
+	if c.EpsStart < c.EpsEnd {
+		return errors.New("EpsStart must be >= EpsEnd")
+	}
+
+	if c.LearningRate <= 0 {
+		return errors.New("LearningRate must be positive")
+	}
+
+	return nil
+}
 

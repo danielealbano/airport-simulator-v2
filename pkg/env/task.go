@@ -1,0 +1,186 @@
+package env
+
+import (
+	"github.com/danielealbano/airport-simulator/pkg/agent"
+	"github.com/danielealbano/airport-simulator/pkg/airport"
+	"github.com/danielealbano/airport-simulator/pkg/config"
+)
+
+func (e *Env) updateTask(a *agent.Agent, dt float32) {
+	if !a.Task.Active {
+		return
+	}
+	a.Task.RemainSec -= dt
+}
+
+func (e *Env) checkFlightMissed(a *agent.Agent) {
+	if e.NowSec > a.DepartAtSec && !a.Boarded {
+		a.Missed = true
+		a.Done = true
+	}
+}
+
+// StartTask begins a task at the current location.
+func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) {
+	serviceSec := act.ServiceTimeSec()
+
+	// Reset queue tracking
+	a.InQueueNode = -1
+	a.QueueTickCounter = 0
+
+	if act.RequiresPOI() && targetNode >= 0 {
+		node := e.Airport.Nodes[targetNode]
+		q := e.Queues.GetOrCreate(targetNode, node.Capacity)
+		q.Join(a.ID, e.NowSec)
+
+		waitTime := q.WaitTime(a.ID, node.BaseServiceSec)
+		serviceSec += waitTime
+
+		// Track queue membership for abandonment
+		a.InQueueNode = targetNode
+	}
+
+	// Handle queue for progress actions (checkin, gate, security)
+	if act == agent.ActProgress && targetNode >= 0 {
+		nodeType := e.Airport.Nodes[targetNode].Type
+		if nodeType == airport.NodeCheckin || nodeType == airport.NodeGate ||
+			nodeType == airport.NodeSecurityEntry {
+			node := e.Airport.Nodes[targetNode]
+			q := e.Queues.GetOrCreate(targetNode, node.Capacity)
+			q.Join(a.ID, e.NowSec)
+
+			waitTime := q.WaitTime(a.ID, node.BaseServiceSec)
+			serviceSec += node.BaseServiceSec + waitTime // Include actual service time
+
+			a.InQueueNode = targetNode
+		}
+	}
+
+	a.Task = agent.Task{
+		Active:       true,
+		Action:       act,
+		TargetNode:   targetNode,
+		RemainSec:    serviceSec,
+		StartedAtSec: e.NowSec,
+	}
+}
+
+// FinishTask completes a task and applies effects.
+func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
+	var stageBonus float32
+
+	// Track action count
+	e.Stats.ActionCounts[a.Task.Action.String()]++
+
+	// Track POI usage if this action used a POI
+	if a.Task.Action.RequiresPOI() && a.Task.TargetNode >= 0 {
+		nodeType := e.Airport.Nodes[a.Task.TargetNode].Type
+		e.Stats.POIUsage[nodeType.String()]++
+	}
+
+	if a.Task.TargetNode >= 0 {
+		if q := e.Queues.Get(a.Task.TargetNode); q != nil {
+			q.Leave(a.ID)
+		}
+	}
+
+	switch a.Task.Action {
+	case agent.ActFood:
+		a.Needs.Hunger = clamp01(a.Needs.Hunger - needsCfg.EatGain)
+	case agent.ActDrink:
+		a.Needs.Thirst = clamp01(a.Needs.Thirst - needsCfg.DrinkGain)
+	case agent.ActPee:
+		a.Needs.Pee = clamp01(a.Needs.Pee - needsCfg.PeeGain)
+	case agent.ActPoo:
+		a.Needs.Poo = clamp01(a.Needs.Poo - needsCfg.PooGain)
+	case agent.ActPeeOnGround:
+		a.Needs.Pee = clamp01(a.Needs.Pee - needsCfg.PeeGain)
+		a.Needs.Panic = clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
+	case agent.ActPooOnGround:
+		a.Needs.Poo = clamp01(a.Needs.Poo - needsCfg.PooGain)
+		a.Needs.Panic = clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
+	case agent.ActBench:
+		// Proportional rest: gain scales with time actually spent resting
+		maxServiceSec := agent.ActBench.ServiceTimeSec()
+		actualServiceSec := e.NowSec - a.Task.StartedAtSec
+		// Account for queue wait time (only count time at front of queue)
+		if a.Task.TargetNode >= 0 {
+			if q := e.Queues.Get(a.Task.TargetNode); q != nil {
+				node := e.Airport.Nodes[a.Task.TargetNode]
+				queueWait := float32(q.Len()) * node.BaseServiceSec
+				actualServiceSec = maxf(0, actualServiceSec-queueWait)
+			}
+		}
+		actualServiceSec = minf(actualServiceSec, maxServiceSec)
+		proportion := actualServiceSec / maxServiceSec
+		a.Needs.Tired = clamp01(a.Needs.Tired - needsCfg.RestGain*proportion)
+	case agent.ActSleepOnGround:
+		// Proportional rest for sleep on ground (less effective than bench)
+		maxServiceSec := agent.ActSleepOnGround.ServiceTimeSec()
+		actualServiceSec := minf(e.NowSec-a.Task.StartedAtSec, maxServiceSec)
+		proportion := actualServiceSec / maxServiceSec
+		a.Needs.Tired = clamp01(a.Needs.Tired - needsCfg.RestGain*0.7*proportion)
+		a.Needs.Panic = clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
+	case agent.ActSocial, agent.ActTalkToPassenger:
+		a.Needs.Social = clamp01(a.Needs.Social - needsCfg.SocialGain)
+	case agent.ActCalm:
+		a.Needs.Panic = clamp01(a.Needs.Panic - needsCfg.CalmGain)
+	case agent.ActSmoke:
+		a.Needs.Smoke = clamp01(a.Needs.Smoke - needsCfg.SmokeGain)
+	}
+
+	if a.Task.TargetNode >= 0 {
+		stageBonus = e.checkStageProgress(a, a.Task.TargetNode)
+	}
+
+	// Clear queue tracking
+	a.InQueueNode = -1
+	a.QueueTickCounter = 0
+
+	a.Task = agent.Task{}
+	return stageBonus
+}
+
+func (e *Env) checkStageProgress(a *agent.Agent, nodeID int) float32 {
+	nType := e.Airport.Nodes[nodeID].Type
+	prevStage := a.Stage
+
+	switch a.Stage {
+	case agent.StageToEntrance:
+		if nType == airport.NodeEntrance {
+			a.Stage = agent.StageToCheckin
+		}
+	case agent.StageToCheckin:
+		if nType == airport.NodeCheckin {
+			a.Stage = agent.StageToSecurity
+		}
+	case agent.StageToSecurity:
+		if nType == airport.NodeSecurityEntry {
+			exit := e.Airport.NearestNodeOfType(nodeID, airport.ZoneAirside, airport.NodeSecurityExit)
+			// Only advance stage if teleport succeeds - prevents agent from being
+			// in StageToGate while still physically in landside
+			if exit >= 0 {
+				a.PosNode = exit
+				a.Zone = airport.ZoneAirside
+				a.Stage = agent.StageToGate
+			}
+			// If exit < 0, agent stays at security entry, stage unchanged
+		}
+	case agent.StageToGate:
+		if nType == airport.NodeGate {
+			// Boarding gate check: can only board within 30 min of departure
+			if e.NowSec >= a.DepartAtSec-BoardingWindowSec {
+				a.Stage = agent.StageDone
+				a.Boarded = true
+				a.Done = true
+			}
+			// else: agent waits at gate, can do other actions nearby
+		}
+	}
+
+	if a.Stage != prevStage {
+		return 1.0
+	}
+	return 0
+}
+

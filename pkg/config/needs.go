@@ -1,5 +1,7 @@
 package config
 
+import "errors"
+
 // NeedsCfg holds configuration for need growth and satisfaction.
 type NeedsCfg struct {
 	// Growth rates per second
@@ -46,5 +48,62 @@ func DefaultNeedsCfg() NeedsCfg {
 		CalmGain:   0.6,
 		SmokeGain:  0.8,
 	}
+}
+
+// Validate checks that all NeedsCfg values are sensible.
+func (c NeedsCfg) Validate() error {
+	// Validate rates are non-negative
+	if c.HungerRatePerSec < 0 {
+		return errors.New("HungerRatePerSec must be non-negative")
+	}
+	if c.ThirstRatePerSec < 0 {
+		return errors.New("ThirstRatePerSec must be non-negative")
+	}
+	if c.PeeRatePerSec < 0 {
+		return errors.New("PeeRatePerSec must be non-negative")
+	}
+	if c.PooRatePerSec < 0 {
+		return errors.New("PooRatePerSec must be non-negative")
+	}
+	if c.TiredRatePerSec < 0 {
+		return errors.New("TiredRatePerSec must be non-negative")
+	}
+	if c.SocialRatePerSec < 0 {
+		return errors.New("SocialRatePerSec must be non-negative")
+	}
+	if c.PanicRatePerSec < 0 {
+		return errors.New("PanicRatePerSec must be non-negative")
+	}
+	if c.SmokeRatePerSec < 0 {
+		return errors.New("SmokeRatePerSec must be non-negative")
+	}
+
+	// Validate gains are in [0, 1]
+	if c.EatGain < 0 || c.EatGain > 1 {
+		return errors.New("EatGain must be in range [0, 1]")
+	}
+	if c.DrinkGain < 0 || c.DrinkGain > 1 {
+		return errors.New("DrinkGain must be in range [0, 1]")
+	}
+	if c.PeeGain < 0 || c.PeeGain > 1 {
+		return errors.New("PeeGain must be in range [0, 1]")
+	}
+	if c.PooGain < 0 || c.PooGain > 1 {
+		return errors.New("PooGain must be in range [0, 1]")
+	}
+	if c.RestGain < 0 || c.RestGain > 1 {
+		return errors.New("RestGain must be in range [0, 1]")
+	}
+	if c.SocialGain < 0 || c.SocialGain > 1 {
+		return errors.New("SocialGain must be in range [0, 1]")
+	}
+	if c.CalmGain < 0 || c.CalmGain > 1 {
+		return errors.New("CalmGain must be in range [0, 1]")
+	}
+	if c.SmokeGain < 0 || c.SmokeGain > 1 {
+		return errors.New("SmokeGain must be in range [0, 1]")
+	}
+
+	return nil
 }
 

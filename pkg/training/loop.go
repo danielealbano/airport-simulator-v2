@@ -1,0 +1,601 @@
+// Package training provides DQN training loop and utilities.
+package training
+
+import (
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	"github.com/danielealbano/airport-simulator/pkg/agent"
+	"github.com/danielealbano/airport-simulator/pkg/airport"
+	"github.com/danielealbano/airport-simulator/pkg/config"
+	"github.com/danielealbano/airport-simulator/pkg/env"
+	"github.com/danielealbano/airport-simulator/pkg/nn"
+	"github.com/danielealbano/airport-simulator/pkg/server"
+)
+
+// Trainer encapsulates DQN training state and logic.
+type Trainer struct {
+	// Neural networks
+	QNet   *nn.QNet
+	Target *nn.QNet
+	Replay *nn.Replay
+	Rng    *rand.Rand
+
+	// Configs
+	TrainCfg   TrainerCfg
+	RewardCfg  config.RewardCfg
+	NeedsCfg   config.NeedsCfg
+	AirportCfg airport.GenerateCfg
+
+	// State
+	GlobalDecisions  int
+	GlobalTrainSteps int
+	StartEpisode     int
+
+	// Visualization (optional)
+	VizServer *server.Server
+	Paused    *int32
+	SpeedMult *float64
+
+	// Internal
+	tmpTargetPath string
+	outDir        string
+	seed          int64
+}
+
+// TrainerCfg holds training-specific configuration.
+type TrainerCfg struct {
+	Episodes         int
+	MaxSimSec        float64
+	DtSec            float64
+	NumAgents        int
+	DepartAfterSec   float64
+	DepartSpreadSec  float64
+	ArriveMinAdvSec  float64
+	ArriveMaxAdvSec  float64
+	WalkPath         bool
+
+	// DQN
+	Warmup           int
+	BatchSize        int
+	TrainEvery       int
+	TargetEvery      int
+	Gamma            float64
+	EpsStart         float64
+	EpsEnd           float64
+	EpsDecayEpisodes int
+	LearningRate     float64
+	GradientClip     float64
+
+	// Checkpoints
+	SaveEvery int
+	OutDir    string
+}
+
+// EpisodeResult holds the outcome of a single episode.
+type EpisodeResult struct {
+	Episode     int
+	Return      float32
+	Decisions   int
+	ReplaySize  int
+	Epsilon     float32
+	AvgLoss     float32
+	TrainSteps  int
+}
+
+// NewTrainer creates a new Trainer instance.
+func NewTrainer(
+	qnet *nn.QNet,
+	replayCap int,
+	seed int64,
+	trainCfg TrainerCfg,
+	rewardCfg config.RewardCfg,
+	needsCfg config.NeedsCfg,
+	airportCfg airport.GenerateCfg,
+	startEpisode int,
+) *Trainer {
+	// Create output dir
+	_ = os.MkdirAll(trainCfg.OutDir, 0o755)
+
+	// Save initial model for target network
+	tmpTargetPath := filepath.Join(trainCfg.OutDir, "tmp_target.json")
+	_ = qnet.Save(tmpTargetPath, "qnet")
+	target, _ := nn.Load(tmpTargetPath, "qnet")
+
+	return &Trainer{
+		QNet:          qnet,
+		Target:        target,
+		Replay:        nn.NewReplay(replayCap, seed+1),
+		Rng:           rand.New(rand.NewSource(seed + 2)),
+		TrainCfg:      trainCfg,
+		RewardCfg:     rewardCfg,
+		NeedsCfg:      needsCfg,
+		AirportCfg:    airportCfg,
+		StartEpisode:  startEpisode,
+		tmpTargetPath: tmpTargetPath,
+		outDir:        trainCfg.OutDir,
+		seed:          seed,
+	}
+}
+
+// SetVisualization configures optional visualization server.
+func (t *Trainer) SetVisualization(vizServer *server.Server, paused *int32, speedMult *float64) {
+	t.VizServer = vizServer
+	t.Paused = paused
+	t.SpeedMult = speedMult
+}
+
+// Run executes the full training loop for the specified number of episodes.
+func (t *Trainer) Run(episodes int, phase agent.CurriculumPhase) {
+	for ep := 1; ep <= episodes; ep++ {
+		result := t.runEpisode(ep, phase)
+
+		fmt.Printf("ep=%d (total=%d) return=%.3f decisions=%d replay=%d eps=%.3f avgLoss=%.6f\n",
+			ep, result.Episode, result.Return, result.Decisions, result.ReplaySize, result.Epsilon, result.AvgLoss)
+
+		// Save checkpoint
+		if t.TrainCfg.SaveEvery > 0 && ep%t.TrainCfg.SaveEvery == 0 {
+			t.saveCheckpoint(result.Episode, ep, phase)
+		}
+	}
+}
+
+// runEpisode executes a single training episode.
+func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult {
+	totalEp := t.StartEpisode + ep
+
+	// Generate airport with random orientation
+	ap := t.generateAirport(totalEp)
+
+	// Create environment
+	weather := env.DefaultWeather()
+	simEnv := env.NewEnv(
+		ap, t.TrainCfg.NumAgents, t.seed+int64(totalEp*1337),
+		float32(t.TrainCfg.DepartAfterSec), float32(t.TrainCfg.DepartSpreadSec),
+		float32(t.TrainCfg.ArriveMinAdvSec), float32(t.TrainCfg.ArriveMaxAdvSec),
+		weather, t.TrainCfg.WalkPath, t.RewardCfg,
+	)
+
+	// Broadcast airport to visualization
+	if t.VizServer != nil {
+		airportDTO := server.ConvertAirportToDTO(ap)
+		t.VizServer.SetAirport(airportDTO)
+		t.VizServer.GetHub().BroadcastAirport(airportDTO)
+		t.VizServer.GetHub().BroadcastSettings(t.VizServer.GetSettings())
+	}
+
+	// Calculate epsilon
+	eps := t.calculateEpsilon(totalEp)
+
+	// Run simulation loop
+	epReturn, epDecisions, episodeLosses := t.runSimulationLoop(simEnv, ap, phase, eps, totalEp)
+
+	// Broadcast episode completion
+	if t.VizServer != nil {
+		summary := server.BuildEpisodeSummary(simEnv, ap, totalEp, epReturn, phase.String())
+		t.VizServer.GetHub().BroadcastEpisode(summary)
+	}
+
+	return EpisodeResult{
+		Episode:    totalEp,
+		Return:     epReturn,
+		Decisions:  epDecisions,
+		ReplaySize: t.Replay.Len(),
+		Epsilon:    eps,
+		AvgLoss:    computeAvgLoss(episodeLosses),
+		TrainSteps: t.GlobalTrainSteps,
+	}
+}
+
+// runSimulationLoop runs the inner simulation tick loop.
+func (t *Trainer) runSimulationLoop(
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	eps float32,
+	totalEp int,
+) (float32, int, []float32) {
+	dt := float32(t.TrainCfg.DtSec)
+	maxT := float32(t.TrainCfg.MaxSimSec)
+
+	epReturn := float32(0)
+	epDecisions := 0
+	episodeLosses := make([]float32, 0)
+
+	// Visualization throttling
+	lastVizUpdate := time.Now()
+	vizUpdateInterval := time.Millisecond * 50
+	lastTickTime := time.Now()
+
+	for simEnv.NowSec < maxT {
+		// Handle pause
+		t.handlePause(&lastTickTime)
+
+		// Real-time pacing for visualization
+		t.handleVizPacing(&lastTickTime)
+
+		// Tick environment
+		effectiveDt := t.getEffectiveDt(dt)
+		simEnv.Tick(effectiveDt, t.NeedsCfg)
+
+		// Process all agents
+		for i := range simEnv.Agents {
+			a := &simEnv.Agents[i]
+			if a.Done {
+				continue
+			}
+
+			ret, decisions := t.processAgent(a, simEnv, ap, phase, eps, dt)
+			epReturn += ret
+			epDecisions += decisions
+		}
+
+		if simEnv.AllDone() {
+			break
+		}
+
+		// Broadcast state
+		if t.VizServer != nil && time.Since(lastVizUpdate) >= vizUpdateInterval {
+			avgLoss := computeAvgLoss(episodeLosses)
+			state := server.BuildStateDTO(
+				simEnv, ap, totalEp, t.StartEpisode+t.TrainCfg.Episodes,
+				phase, eps, epReturn, epDecisions,
+				t.Replay.Len(), t.GlobalTrainSteps, float32(t.TrainCfg.MaxSimSec), avgLoss,
+			)
+			t.VizServer.GetHub().BroadcastState(state)
+			lastVizUpdate = time.Now()
+		}
+
+		// Training step
+		if loss, trained := t.maybeTrainStep(); trained {
+			episodeLosses = append(episodeLosses, loss)
+		}
+	}
+
+	return epReturn, epDecisions, episodeLosses
+}
+
+// processAgent handles a single agent's tick: rewards, task completion, decisions.
+func (t *Trainer) processAgent(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	eps float32,
+	dt float32,
+) (float32, int) {
+	ret := float32(0)
+	decisions := 0
+
+	// Reward tick
+	rt := simEnv.RewardTick(a, t.RewardCfg, dt, phase)
+	ret += rt
+	a.Score += rt
+	if a.HasPending {
+		a.PendingR += rt
+		a.PendingT += dt
+	}
+
+	// Task completion
+	if a.Task.Active && a.Task.RemainSec <= 0 && !a.Walking.Active {
+		taskRet := t.handleTaskCompletion(a, simEnv, ap, phase)
+		ret += taskRet
+	}
+
+	// Queue abandonment decision
+	if a.IsInQueue() && simEnv.CanAbandonQueue(a) {
+		if abandoned := t.handleQueueDecision(a, simEnv, ap, phase, eps); abandoned {
+			decisions++
+		}
+	}
+
+	// New decision if idle
+	if a.IsIdle() {
+		t.handleIdleDecision(a, simEnv, ap, phase, eps)
+		decisions++
+	}
+
+	return ret, decisions
+}
+
+// handleTaskCompletion processes task completion and builds transition.
+func (t *Trainer) handleTaskCompletion(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+) float32 {
+	ret := float32(0)
+
+	stageBonus := simEnv.FinishTask(a, t.NeedsCfg)
+	if stageBonus > 0 {
+		bonus := env.StageBonus(a.Stage, phase, t.RewardCfg)
+		ret += bonus
+		a.Score += bonus
+		if a.HasPending {
+			a.PendingR += bonus
+		}
+	}
+
+	doneNow := a.Done
+
+	if a.HasPending {
+		t.addTransition(a, simEnv, ap, phase, doneNow)
+	}
+
+	return ret
+}
+
+// handleQueueDecision handles periodic queue abandonment decisions.
+func (t *Trainer) handleQueueDecision(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	eps float32,
+) bool {
+	a.QueueTickCounter++
+	if a.QueueTickCounter < agent.QueueDecisionInterval {
+		return false
+	}
+	a.QueueTickCounter = 0
+
+	checker := t.makeChecker(a, simEnv, ap, phase)
+	legal := agent.LegalActions(a, checker)
+	obs := simEnv.Observe(a, legal)
+
+	qvals := t.QNet.Forward(obs)
+	newAct := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
+
+	if agent.Action(newAct) == a.Task.Action {
+		return false
+	}
+
+	// Abandon queue
+	penalty := simEnv.AbandonQueue(a, t.RewardCfg)
+	a.Score += penalty
+	if a.HasPending {
+		a.PendingR += penalty
+		t.addTransition(a, simEnv, ap, phase, false)
+	}
+
+	// Start new task
+	t.startNewTask(a, simEnv, ap, agent.Action(newAct), obs, legal)
+	t.GlobalDecisions++
+
+	return true
+}
+
+// handleIdleDecision makes a decision for an idle agent.
+func (t *Trainer) handleIdleDecision(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	eps float32,
+) {
+	checker := t.makeChecker(a, simEnv, ap, phase)
+	legal := agent.LegalActions(a, checker)
+	obs := simEnv.Observe(a, legal)
+
+	qvals := t.QNet.Forward(obs)
+	act := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
+
+	t.startNewTask(a, simEnv, ap, agent.Action(act), obs, legal)
+	t.GlobalDecisions++
+}
+
+// startNewTask initiates a task for an agent.
+func (t *Trainer) startNewTask(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	act agent.Action,
+	obs []float32,
+	legal []bool,
+) {
+	targetNode := simEnv.ChooseTargetForAction(a, act)
+	if !act.IsGroundAction() && targetNode != a.PosNode {
+		simEnv.StartWalking(a, targetNode)
+	}
+	simEnv.StartTask(a, act, targetNode)
+
+	a.LastObs = obs
+	a.LastAct = act
+	a.LastLegal = legal
+	a.HasPending = true
+	a.PendingR = 0
+	a.PendingT = 0
+}
+
+// addTransition builds and adds a transition to the replay buffer.
+func (t *Trainer) addTransition(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	done bool,
+) {
+	checker := t.makeChecker(a, simEnv, ap, phase)
+	legal2 := agent.LegalActions(a, checker)
+	s2 := simEnv.Observe(a, legal2)
+
+	discSteps := a.PendingT / float32(config.BaseStepSec)
+	disc := powf(float32(t.TrainCfg.Gamma), discSteps)
+
+	t.Replay.Add(nn.Transition{
+		S:        a.LastObs,
+		A:        int(a.LastAct),
+		R:        a.PendingR,
+		S2:       s2,
+		Done:     done,
+		Legal2:   legal2,
+		Discount: disc,
+	})
+
+	a.HasPending = false
+	a.PendingR = 0
+	a.PendingT = 0
+}
+
+// makeChecker creates a LegalActionsChecker for the agent.
+func (t *Trainer) makeChecker(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+) *agent.LegalActionsChecker {
+	return &agent.LegalActionsChecker{
+		Airport:         ap,
+		Phase:           phase,
+		OtherAgentsNear: simEnv.HasNearbyAgents(a, 20),
+	}
+}
+
+// maybeTrainStep performs a training step if conditions are met.
+func (t *Trainer) maybeTrainStep() (float32, bool) {
+	if t.Replay.Len() < t.TrainCfg.Warmup {
+		return 0, false
+	}
+	if t.GlobalDecisions%t.TrainCfg.TrainEvery != 0 {
+		return 0, false
+	}
+
+	batch := t.Replay.Sample(t.TrainCfg.BatchSize)
+	trainCfg := nn.TrainConfig{
+		LearningRate: t.TrainCfg.LearningRate,
+		GradientClip: t.TrainCfg.GradientClip,
+	}
+
+	loss, err := t.QNet.TrainBatch(batch, t.Target, t.TrainCfg.Gamma, trainCfg)
+	if err != nil {
+		fmt.Println("train error:", err)
+		return 0, false
+	}
+
+	t.GlobalTrainSteps++
+
+	// Sync target network
+	if t.GlobalTrainSteps%t.TrainCfg.TargetEvery == 0 {
+		_ = t.QNet.Save(t.tmpTargetPath, "qnet")
+		t.Target, _ = nn.Load(t.tmpTargetPath, "qnet")
+	}
+
+	return loss, true
+}
+
+// generateAirport creates an airport with random orientation for the episode.
+func (t *Trainer) generateAirport(totalEp int) *airport.Airport {
+	orientRng := rand.New(rand.NewSource(t.seed + int64(totalEp*77777)))
+	flipH := orientRng.Float32() < 0.5
+	flipV := orientRng.Float32() < 0.5
+	swapXY := orientRng.Float32() < 0.5
+
+	cfg := t.AirportCfg
+	cfg.Seed = t.seed + int64(totalEp*99991)
+	cfg.FlipHorizontal = flipH
+	cfg.FlipVertical = flipV
+	cfg.SwapXY = swapXY
+
+	return airport.Generate(cfg)
+}
+
+// calculateEpsilon computes epsilon for exploration.
+func (t *Trainer) calculateEpsilon(totalEp int) float32 {
+	if totalEp >= t.TrainCfg.EpsDecayEpisodes {
+		return float32(t.TrainCfg.EpsEnd)
+	}
+	progress := float32(totalEp) / float32(maxInt(1, t.TrainCfg.EpsDecayEpisodes))
+	return float32(t.TrainCfg.EpsStart)*(1-progress) + float32(t.TrainCfg.EpsEnd)*progress
+}
+
+// handlePause waits while paused.
+func (t *Trainer) handlePause(lastTickTime *time.Time) {
+	if t.Paused == nil {
+		return
+	}
+	for atomic.LoadInt32(t.Paused) == 1 {
+		time.Sleep(time.Millisecond * 100)
+		*lastTickTime = time.Now()
+	}
+}
+
+// handleVizPacing enforces real-time pacing for visualization.
+func (t *Trainer) handleVizPacing(lastTickTime *time.Time) {
+	if t.VizServer == nil {
+		return
+	}
+	const tickDuration = time.Millisecond * 50
+	elapsed := time.Since(*lastTickTime)
+	if elapsed < tickDuration {
+		time.Sleep(tickDuration - elapsed)
+	}
+	*lastTickTime = time.Now()
+}
+
+// getEffectiveDt returns dt adjusted for speed multiplier.
+func (t *Trainer) getEffectiveDt(dt float32) float32 {
+	if t.SpeedMult == nil {
+		return dt
+	}
+	return dt * float32(*t.SpeedMult)
+}
+
+// saveCheckpoint saves model and metadata.
+func (t *Trainer) saveCheckpoint(totalEp, sessionEp int, phase agent.CurriculumPhase) {
+	path := filepath.Join(t.outDir, fmt.Sprintf("qnet_ep_%06d.json", totalEp))
+	if err := t.QNet.Save(path, "qnet"); err != nil {
+		fmt.Println("save error:", err)
+		return
+	}
+	fmt.Println("saved:", path)
+
+	meta := RunMetadata{
+		Episode:      totalEp,
+		SessionEp:    sessionEp,
+		StartEpisode: t.StartEpisode,
+		Phase:        phase.String(),
+		Seed:         t.seed,
+	}
+	_ = SaveMetadata(t.outDir, meta)
+}
+
+// SaveFinal saves the final model.
+func (t *Trainer) SaveFinal() error {
+	path := filepath.Join(t.outDir, "qnet_final.json")
+	if err := t.QNet.Save(path, "qnet"); err != nil {
+		return err
+	}
+	fmt.Println("saved:", path)
+	return nil
+}
+
+// Helper functions
+
+func powf(a, b float32) float32 {
+	return float32(math.Pow(float64(a), float64(b)))
+}
+
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+func computeAvgLoss(losses []float32) float32 {
+	if len(losses) == 0 {
+		return 0
+	}
+	sum := float32(0)
+	for _, l := range losses {
+		sum += l
+	}
+	return sum / float32(len(losses))
+}
+
