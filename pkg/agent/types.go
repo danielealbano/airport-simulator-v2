@@ -9,24 +9,24 @@ import (
 type Stage int
 
 const (
-	StageToCheckin Stage = iota
-	StageToSecurity
-	StageToGate
-	StageToPlane
-	StageDone
+	StageToEntrance Stage = iota // Walk from drop to entrance
+	StageToCheckin               // Walk to check-in
+	StageToSecurity              // Walk to security
+	StageToGate                  // Walk to gate (final active stage)
+	StageDone                    // Boarded or missed
 )
 
 // String returns the string representation of a Stage.
 func (s Stage) String() string {
 	switch s {
+	case StageToEntrance:
+		return "to_entrance"
 	case StageToCheckin:
 		return "to_checkin"
 	case StageToSecurity:
 		return "to_security"
 	case StageToGate:
 		return "to_gate"
-	case StageToPlane:
-		return "to_plane"
 	case StageDone:
 		return "done"
 	default:
@@ -52,6 +52,58 @@ const NeedsCount = 8
 // ToSlice converts needs to a float slice.
 func (n *Needs) ToSlice() []float32 {
 	return []float32{n.Hunger, n.Thirst, n.Pee, n.Poo, n.Tired, n.Social, n.Panic, n.Smoke}
+}
+
+// Gender represents the agent's gender.
+type Gender int
+
+const (
+	GenderMale Gender = iota
+	GenderFemale
+	GenderOther
+)
+
+// String returns the string representation of Gender.
+func (g Gender) String() string {
+	switch g {
+	case GenderMale:
+		return "male"
+	case GenderFemale:
+		return "female"
+	case GenderOther:
+		return "other"
+	default:
+		return "unknown"
+	}
+}
+
+// AgeCategory represents age group for modifier calculations.
+type AgeCategory int
+
+const (
+	AgeCategoryChild      AgeCategory = iota // 0-12
+	AgeCategoryYoungAdult                    // 13-25
+	AgeCategoryAdult                         // 26-45
+	AgeCategoryMiddleAge                     // 46-60
+	AgeCategorySenior                        // 61+
+)
+
+// String returns the string representation of AgeCategory.
+func (ac AgeCategory) String() string {
+	switch ac {
+	case AgeCategoryChild:
+		return "child"
+	case AgeCategoryYoungAdult:
+		return "young_adult"
+	case AgeCategoryAdult:
+		return "adult"
+	case AgeCategoryMiddleAge:
+		return "middle_age"
+	case AgeCategorySenior:
+		return "senior"
+	default:
+		return "unknown"
+	}
 }
 
 // WorkType represents the agent's travel purpose.
@@ -108,12 +160,15 @@ type Profile struct {
 
 // WalkState represents the agent's current walking state.
 type WalkState struct {
-	Active      bool
-	FromNode    int
-	ToNode      int
-	Progress    float32 // 0-1, how far along the path
-	TotalDist   float32
-	ElapsedSec  float32
+	Active     bool
+	Path       []int   // Full path including intermediate waypoints (when walk-path enabled)
+	PathIdx    int     // Current index in path (walking from Path[idx] to Path[idx+1])
+	FromNode   int     // Current segment start (for direct mode or current segment in path mode)
+	ToNode     int     // Current segment end (final destination in direct mode, next node in path mode)
+	Progress   float32 // 0-1, how far along current segment
+	TotalDist  float32 // Total distance of entire walk
+	SegmentLen float32 // Length of current segment (for path mode)
+	ElapsedSec float32
 }
 
 // Task represents an ongoing action.
@@ -129,6 +184,10 @@ type Task struct {
 type Agent struct {
 	ID int
 
+	// Demographics
+	Gender Gender
+	Age    int // years
+
 	// Position
 	PosNode int
 	Zone    airport.Zone
@@ -138,14 +197,16 @@ type Agent struct {
 	Stage Stage
 
 	// Assigned nodes
-	CheckinNode int
-	SecEntry    int
-	GateNode    int
-	PlaneNode   int
+	EntranceNode int // Entry point into airport
+	CheckinNode  int
+	SecEntry     int
+	GateNode     int // Final destination (handles boarding)
 
 	// Flight info
-	FlightID    int
-	DepartAtSec float32
+	FlightID     int
+	DepartAtSec  float32
+	ArrivesAtSec float32 // When the agent appears at the airport
+	Arrived      bool    // Has the agent arrived yet
 
 	// State
 	Needs   Needs
@@ -158,6 +219,10 @@ type Agent struct {
 	Boarded bool
 	Score   float32
 
+	// Queue abandonment tracking
+	QueueTickCounter int // Ticks since last queue decision point
+	InQueueNode      int // Node ID of current queue (-1 if not in queue)
+
 	// For DQN training
 	LastObs    []float32
 	LastAct    Action
@@ -169,6 +234,13 @@ type Agent struct {
 
 // IsIdle returns true if the agent is not walking or performing a task.
 func (a *Agent) IsIdle() bool {
-	return !a.Walking.Active && !a.Task.Active && !a.Done
+	return a.Arrived && !a.Walking.Active && !a.Task.Active && !a.Done
 }
 
+// IsInQueue returns true if the agent is currently waiting in a queue.
+func (a *Agent) IsInQueue() bool {
+	return a.InQueueNode >= 0
+}
+
+// QueueDecisionInterval is the number of ticks between queue abandonment decisions.
+const QueueDecisionInterval = 5

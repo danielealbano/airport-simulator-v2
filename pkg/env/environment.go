@@ -63,3 +63,17 @@ func clamp01(x float32) float32 {
 	return x
 }
 
+func minf(a, b float32) float32 {
+	if a < b {
+		return a
+	}
+	return b
+}
+
+func maxf(a, b float32) float32 {
+	if a > b {
+		return a
+	}
+	return b
+}
+

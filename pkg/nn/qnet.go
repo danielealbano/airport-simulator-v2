@@ -112,7 +112,8 @@ type TrainConfig struct {
 }
 
 // TrainBatch performs a single training step on a batch of transitions.
-func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float64, cfg TrainConfig) error {
+// Returns the loss value and any error that occurred.
+func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float64, cfg TrainConfig) (float32, error) {
 	tb := make([]nn.TrainingBatch, 0, len(batch))
 
 	for _, tr := range batch {
@@ -162,8 +163,11 @@ func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float64, cfg T
 		Verbose:         false,
 	}
 
-	_, err := q.Net.Train(tb, trainCfg)
-	return err
+	result, err := q.Net.Train(tb, trainCfg)
+	if err != nil {
+		return 0, err
+	}
+	return float32(result.FinalLoss), nil
 }
 
 // SyncTarget saves the current network and loads it as a new target network.

@@ -18,10 +18,12 @@ function getStageIcon(stage: string): string {
 }
 
 function getStageColor(agent: AgentDTO): string {
+  if (!agent.arrived) return '#4b5563'; // gray for pending
   if (agent.boarded) return '#22c55e';
   if (agent.missed) return '#ef4444';
   if (agent.done) return '#6b7280';
   switch (agent.stage) {
+    case 'to_entrance': return '#9ca3af';
     case 'to_checkin': return '#8b5cf6';
     case 'to_security': return '#f97316';
     case 'to_gate': return '#06b6d4';
@@ -63,8 +65,8 @@ export function AgentGrid({ agents, selectedAgentId, onSelectAgent }: AgentGridP
       {agents.map((agent) => {
         const isSelected = agent.id === selectedAgentId;
         const color = getStageColor(agent);
-        const stageIcon = agent.boarded ? '✅' : agent.missed ? '❌' : getStageIcon(agent.stage);
-        const actionIcon = agent.task.active ? getActionIcon(agent.task.action) : '💤';
+        const stageIcon = !agent.arrived ? '⏳' : agent.boarded ? '✅' : agent.missed ? '❌' : getStageIcon(agent.stage);
+        const actionIcon = !agent.arrived ? '🚗' : agent.task.active ? getActionIcon(agent.task.action) : '💤';
         
         return (
           <button
@@ -75,7 +77,7 @@ export function AgentGrid({ agents, selectedAgentId, onSelectAgent }: AgentGridP
               ${isSelected 
                 ? 'ring-2 ring-white bg-[var(--bg-tertiary)] scale-105 z-10' 
                 : 'bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)]'}
-              ${agent.done ? 'opacity-60' : ''}
+              ${agent.done || !agent.arrived ? 'opacity-60' : ''}
             `}
             style={{
               borderLeft: `3px solid ${color}`,

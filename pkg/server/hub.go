@@ -110,15 +110,11 @@ func (h *Hub) BroadcastState(state StateDTO) {
 	})
 }
 
-// BroadcastEpisode sends episode completion event.
-func (h *Hub) BroadcastEpisode(episode int, episodeReturn float32, phase string) {
+// BroadcastEpisode sends episode completion event with stats and final agent states.
+func (h *Hub) BroadcastEpisode(summary EpisodeSummaryDTO) {
 	h.Broadcast(WSMessage{
 		Type: "episode",
-		Data: map[string]interface{}{
-			"episode": episode,
-			"return":  episodeReturn,
-			"phase":   phase,
-		},
+		Data: summary,
 	})
 }
 
@@ -128,6 +124,14 @@ func (h *Hub) BroadcastAirport(airport *AirportDTO) {
 	h.Broadcast(WSMessage{
 		Type: "airport",
 		Data: airport,
+	})
+}
+
+// BroadcastSettings sends the simulation settings to all clients.
+func (h *Hub) BroadcastSettings(settings SettingsDTO) {
+	h.Broadcast(WSMessage{
+		Type: "settings",
+		Data: settings,
 	})
 }
 

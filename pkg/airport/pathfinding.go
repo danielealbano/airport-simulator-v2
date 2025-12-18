@@ -119,3 +119,67 @@ func (a *Airport) EstimateMaxDist() float32 {
 	return float32(math.Sqrt(float64(dx*dx+dy*dy))) + 1e-3
 }
 
+// ShortestPath returns the node sequence for the shortest path from src to dst.
+// Returns nil if unreachable. The path includes both src and dst.
+func (a *Airport) ShortestPath(src, dst int) []int {
+	if src < 0 || src >= len(a.Nodes) || dst < 0 || dst >= len(a.Nodes) {
+		return nil
+	}
+	if src == dst {
+		return []int{src}
+	}
+
+	n := len(a.Nodes)
+	inf := float32(math.Inf(1))
+	d := make([]float32, n)
+	pred := make([]int, n)
+	for i := range d {
+		d[i] = inf
+		pred[i] = -1
+	}
+	d[src] = 0
+
+	pq := &pqueue{}
+	heap.Init(pq)
+	heap.Push(pq, &pqItem{node: src, dist: 0})
+
+	for pq.Len() > 0 {
+		it := heap.Pop(pq).(*pqItem)
+		u := it.node
+		du := it.dist
+		if du != d[u] {
+			continue
+		}
+		if u == dst {
+			break // Found shortest path to destination
+		}
+		for _, e := range a.Adj[u] {
+			v := e.To
+			nd := du + e.Length
+			if nd < d[v] {
+				d[v] = nd
+				pred[v] = u
+				heap.Push(pq, &pqItem{node: v, dist: nd})
+			}
+		}
+	}
+
+	// Check if destination is reachable
+	if pred[dst] == -1 && src != dst {
+		return nil
+	}
+
+	// Reconstruct path by walking backwards from dst
+	path := make([]int, 0)
+	for cur := dst; cur != -1; cur = pred[cur] {
+		path = append(path, cur)
+	}
+
+	// Reverse to get src -> dst order
+	for i, j := 0, len(path)-1; i < j; i, j = i+1, j-1 {
+		path[i], path[j] = path[j], path[i]
+	}
+
+	return path
+}
+

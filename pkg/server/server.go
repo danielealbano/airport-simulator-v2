@@ -14,6 +14,7 @@ import (
 type Server struct {
 	hub      *Hub
 	airport  *AirportDTO
+	settings SettingsDTO
 	mu       sync.RWMutex
 	port     int
 	upgrader websocket.Upgrader
@@ -41,6 +42,20 @@ func (s *Server) SetAirport(airport *AirportDTO) {
 	s.airport = airport
 }
 
+// SetSettings sets the simulation settings.
+func (s *Server) SetSettings(settings SettingsDTO) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.settings = settings
+}
+
+// GetSettings returns the current simulation settings.
+func (s *Server) GetSettings() SettingsDTO {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings
+}
+
 // GetHub returns the WebSocket hub.
 func (s *Server) GetHub() *Hub {
 	return s.hub
@@ -57,6 +72,7 @@ func (s *Server) Start() {
 
 	// REST endpoints
 	mux.HandleFunc("/api/airport", s.handleAirport)
+	mux.HandleFunc("/api/settings", s.handleSettings)
 	mux.HandleFunc("/api/health", s.handleHealth)
 
 	// Serve static files from web/dist
@@ -106,6 +122,16 @@ func (s *Server) handleAirport(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(airport)
+}
+
+// handleSettings returns the simulation settings.
+func (s *Server) handleSettings(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	settings := s.settings
+	s.mu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(settings)
 }
 
 // handleHealth returns server health status.

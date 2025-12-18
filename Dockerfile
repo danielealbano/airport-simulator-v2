@@ -14,7 +14,7 @@ RUN go mod download
 COPY . .
 
 # Build static binary
-RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o train ./
+RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o train ./cmd/train
 
 # Stage 2: Build frontend
 FROM node:22-alpine AS frontend

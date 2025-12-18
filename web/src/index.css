@@ -90,6 +90,8 @@ body {
 
 .node-marker {
   transition: transform 0.15s;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .node-marker:hover {

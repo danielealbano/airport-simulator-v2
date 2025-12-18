@@ -1,16 +1,21 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useMemo } from 'react';
 import { useSimulation } from './hooks/useSimulation';
 import { MapView } from './components/MapView';
 import { InfoPanel } from './components/InfoPanel';
 import { AgentPanel } from './components/AgentPanel';
 import { AgentGrid } from './components/AgentGrid';
+import { HistoryPanel } from './components/HistoryPanel';
+import { EpisodeModal } from './components/EpisodeModal';
+import type { EpisodeMessage } from './types';
 
 function App() {
-  const { connected, airport, state, episodes, pause, setSpeed } = useSimulation();
+  const { connected, airport, state, episodes, settings, pause, setSpeed } = useSimulation();
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
-  const [speedValue, setSpeedValue] = useState(1);
+  const [speedValue, setSpeedValue] = useState(50);
   const [darkMode, setDarkMode] = useState(true);
+  const [showHistoryPanel, setShowHistoryPanel] = useState(false);
+  const [selectedEpisode, setSelectedEpisode] = useState<EpisodeMessage | null>(null);
 
   const handlePause = useCallback((paused: boolean) => {
     setIsPaused(paused);
@@ -26,7 +31,16 @@ function App() {
     setDarkMode((prev) => !prev);
   }, []);
 
-  const selectedAgent = state?.agents.find((a) => a.id === selectedAgentId) ?? null;
+  // All agents for the list (including missed ones, shown with ❌)
+  const allAgents = state?.agents ?? [];
+  
+  // Only show active agents on map (not missed, not boarded, must have arrived)
+  const mapAgents = useMemo(
+    () => allAgents.filter((a) => a.arrived && !a.boarded && !a.missed),
+    [allAgents]
+  );
+
+  const selectedAgent = allAgents.find((a) => a.id === selectedAgentId) ?? null;
 
   // Get last few episodes for header
   const recentEpisodes = episodes.slice(-5).reverse();
@@ -39,9 +53,10 @@ function App() {
         <div className="flex items-center gap-3">
           <span className="text-xl">🛫</span>
           <h1 className="font-bold text-sm">Airport Simulator</h1>
-          <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--accent-purple)]/20 text-[var(--accent-purple)]">
-            RL
-          </span>
+          <div
+            className={`w-2.5 h-2.5 rounded-full ${connected ? 'bg-green-500' : 'bg-red-500'}`}
+            title={connected ? 'Connected' : 'Disconnected'}
+          />
           {state && (
             <span className="text-xs text-[var(--text-secondary)] hidden sm:inline">
               Ep {state.metrics.episode}/{state.metrics.totalEpisodes} • {state.metrics.phase}
@@ -49,23 +64,48 @@ function App() {
           )}
         </div>
 
-        {/* Center: Recent Episodes */}
-        <div className="hidden md:flex items-center gap-2">
-          <span className="text-xs text-[var(--text-secondary)]">Recent:</span>
+        {/* Center: History */}
+        <div className="hidden md:flex items-center gap-2 relative">
+          <span className="text-xs text-[var(--text-secondary)]">History:</span>
           {recentEpisodes.length > 0 ? (
-            recentEpisodes.map((ep, i) => (
-              <span
-                key={i}
-                className={`text-xs font-mono px-1.5 py-0.5 rounded ${
+            recentEpisodes.map((ep) => (
+              <button
+                key={ep.episode}
+                onClick={() => setSelectedEpisode(ep)}
+                className={`text-xs font-mono px-1.5 py-0.5 rounded cursor-pointer hover:opacity-80 transition-opacity ${
                   ep.return >= 0 ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'
                 }`}
-                title={`Episode ${ep.episode}: ${ep.return.toFixed(2)}`}
+                title={`Episode ${ep.episode}: ${ep.return.toFixed(2)} - Click to view details`}
               >
                 {ep.return >= 0 ? '+' : ''}{ep.return.toFixed(1)}
-              </span>
+              </button>
             ))
           ) : (
             <span className="text-xs text-[var(--text-secondary)]">-</span>
+          )}
+          {/* Expand button */}
+          <button
+            onClick={() => setShowHistoryPanel(!showHistoryPanel)}
+            className={`text-xs px-1.5 py-0.5 rounded transition-colors ${
+              showHistoryPanel 
+                ? 'bg-[var(--accent-purple)]/30 text-[var(--accent-purple)]' 
+                : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+            title={showHistoryPanel ? 'Close history' : 'View all episodes'}
+          >
+            {showHistoryPanel ? '▲' : '▼'}
+          </button>
+          
+          {/* History Panel */}
+          {showHistoryPanel && (
+            <HistoryPanel
+              episodes={episodes}
+              onSelectEpisode={(ep) => {
+                setSelectedEpisode(ep);
+                setShowHistoryPanel(false);
+              }}
+              onClose={() => setShowHistoryPanel(false)}
+            />
           )}
         </div>
 
@@ -89,7 +129,7 @@ function App() {
             <input
               type="range"
               min="0.1"
-              max="20"
+              max="50"
               step="0.1"
               value={speedValue}
               onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
@@ -114,7 +154,7 @@ function App() {
         <div className="h-1/2 flex overflow-hidden min-h-0">
           {/* Left: General Info */}
           <aside className="w-56 p-3 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
-            <InfoPanel state={state} connected={connected} />
+            <InfoPanel state={state} />
           </aside>
 
           {/* Center: Agents List */}
@@ -140,7 +180,7 @@ function App() {
             </div>
             <div className="flex-1 overflow-y-auto bg-[var(--bg-tertiary)]/30 rounded p-2">
               <AgentGrid
-                agents={state?.agents ?? []}
+                agents={allAgents}
                 selectedAgentId={selectedAgentId}
                 onSelectAgent={setSelectedAgentId}
               />
@@ -162,13 +202,22 @@ function App() {
           <div className="w-full h-full bg-[var(--bg-primary)] rounded overflow-hidden">
             <MapView
               airport={airport}
-              agents={state?.agents ?? []}
+              agents={mapAgents}
               selectedAgentId={selectedAgentId}
               onSelectAgent={setSelectedAgentId}
+              showWaypoints={settings.showWaypoints}
             />
           </div>
         </div>
       </div>
+
+      {/* Episode Modal */}
+      {selectedEpisode && (
+        <EpisodeModal
+          episode={selectedEpisode}
+          onClose={() => setSelectedEpisode(null)}
+        />
+      )}
     </div>
   );
 }

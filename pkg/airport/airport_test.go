@@ -32,14 +32,14 @@ func TestGenerate_HasAllZones(t *testing.T) {
 		zones[n.Zone] = true
 	}
 
+	if !zones[ZoneOutside] {
+		t.Error("missing ZoneOutside nodes")
+	}
 	if !zones[ZoneLandside] {
 		t.Error("missing ZoneLandside nodes")
 	}
 	if !zones[ZoneAirside] {
 		t.Error("missing ZoneAirside nodes")
-	}
-	if !zones[ZoneTarmac] {
-		t.Error("missing ZoneTarmac nodes")
 	}
 }
 
@@ -52,12 +52,14 @@ func TestGenerate_HasRequiredNodeTypes(t *testing.T) {
 		NodeSecurityEntry,
 		NodeSecurityExit,
 		NodeGate,
-		NodePlane,
 		NodeFood,
 		NodeDrink,
 		NodeWC,
-		NodeUrinal,
 		NodeBench,
+		NodeBusDrop,
+		NodeCarDrop,
+		NodeTaxiDrop,
+		NodeEntrance,
 	}
 
 	typeCounts := map[NodeType]int{}
@@ -84,6 +86,11 @@ func TestGenerate_ByTypeZoneIndex(t *testing.T) {
 	gates := a.GetNodesByTypeZone(ZoneAirside, NodeGate)
 	if len(gates) != cfg.Gates {
 		t.Errorf("expected %d gates, got %d", cfg.Gates, len(gates))
+	}
+
+	entrances := a.GetNodesByTypeZone(ZoneLandside, NodeEntrance)
+	if len(entrances) != cfg.Entrances {
+		t.Errorf("expected %d entrances, got %d", cfg.Entrances, len(entrances))
 	}
 }
 
@@ -191,7 +198,11 @@ func TestNodeTypeString(t *testing.T) {
 	}{
 		{NodeWaypoint, "waypoint"},
 		{NodeCheckin, "checkin"},
-		{NodeUrinal, "urinal"},
+		{NodeWC, "wc"},
+		{NodeBusDrop, "bus_drop"},
+		{NodeCarDrop, "car_drop"},
+		{NodeTaxiDrop, "taxi_drop"},
+		{NodeEntrance, "entrance"},
 	}
 
 	for _, tt := range tests {
@@ -206,9 +217,9 @@ func TestZoneString(t *testing.T) {
 		z    Zone
 		want string
 	}{
+		{ZoneOutside, "outside"},
 		{ZoneLandside, "landside"},
 		{ZoneAirside, "airside"},
-		{ZoneTarmac, "tarmac"},
 	}
 
 	for _, tt := range tests {
@@ -218,3 +229,69 @@ func TestZoneString(t *testing.T) {
 	}
 }
 
+func TestShortestPath_SameNode(t *testing.T) {
+	cfg := DefaultGenerateCfg()
+	a := Generate(cfg)
+
+	path := a.ShortestPath(0, 0)
+	if len(path) != 1 || path[0] != 0 {
+		t.Errorf("path to self should be [0], got %v", path)
+	}
+}
+
+func TestShortestPath_Connected(t *testing.T) {
+	cfg := DefaultGenerateCfg()
+	a := Generate(cfg)
+
+	// Find two connected nodes in same zone
+	z0nodes := a.GetNodesByTypeZone(ZoneLandside, NodeWaypoint)
+	if len(z0nodes) < 2 {
+		t.Skip("not enough waypoints")
+	}
+
+	from, to := z0nodes[0], z0nodes[1]
+	path := a.ShortestPath(from, to)
+
+	if path == nil {
+		t.Error("should find path between nodes in same zone")
+	}
+
+	// Path should start at from and end at to
+	if path[0] != from {
+		t.Errorf("path should start at %d, got %d", from, path[0])
+	}
+	if path[len(path)-1] != to {
+		t.Errorf("path should end at %d, got %d", to, path[len(path)-1])
+	}
+
+	// Verify path is valid (each consecutive pair has an edge)
+	for i := 0; i < len(path)-1; i++ {
+		hasEdge := false
+		for _, e := range a.Adj[path[i]] {
+			if e.To == path[i+1] {
+				hasEdge = true
+				break
+			}
+		}
+		if !hasEdge {
+			t.Errorf("path segment %d->%d has no edge", path[i], path[i+1])
+		}
+	}
+}
+
+func TestShortestPath_Unreachable(t *testing.T) {
+	// Create a simple airport and test unreachable node
+	cfg := DefaultGenerateCfg()
+	a := Generate(cfg)
+
+	// Test with invalid node indices
+	path := a.ShortestPath(-1, 0)
+	if path != nil {
+		t.Error("path with invalid from should be nil")
+	}
+
+	path = a.ShortestPath(0, len(a.Nodes)+100)
+	if path != nil {
+		t.Error("path with invalid to should be nil")
+	}
+}

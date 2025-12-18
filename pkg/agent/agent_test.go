@@ -11,10 +11,10 @@ func TestStageString(t *testing.T) {
 		s    Stage
 		want string
 	}{
+		{StageToEntrance, "to_entrance"},
 		{StageToCheckin, "to_checkin"},
 		{StageToSecurity, "to_security"},
 		{StageToGate, "to_gate"},
-		{StageToPlane, "to_plane"},
 		{StageDone, "done"},
 	}
 
@@ -84,14 +84,14 @@ func TestActionRequiresPOI(t *testing.T) {
 
 func TestActionServiceTime(t *testing.T) {
 	// Just verify some actions have expected times
-	if ActFood.ServiceTimeSec() != 120 {
-		t.Error("food should take 120s")
+	if ActFood.ServiceTimeSec() != 60 {
+		t.Error("food should take 60s")
 	}
-	if ActPee.ServiceTimeSec() != 20 {
-		t.Error("pee should take 20s")
+	if ActPee.ServiceTimeSec() != 15 {
+		t.Error("pee should take 15s")
 	}
-	if ActPoo.ServiceTimeSec() != 60 {
-		t.Error("poo should take 60s")
+	if ActPoo.ServiceTimeSec() != 30 {
+		t.Error("poo should take 30s")
 	}
 }
 
@@ -129,10 +129,17 @@ func TestNeedsToSlice(t *testing.T) {
 }
 
 func TestAgentIsIdle(t *testing.T) {
-	a := &Agent{}
+	a := &Agent{Arrived: true}
 	if !a.IsIdle() {
-		t.Error("new agent should be idle")
+		t.Error("arrived agent with no task should be idle")
 	}
+
+	// Non-arrived agent should not be idle
+	a.Arrived = false
+	if a.IsIdle() {
+		t.Error("non-arrived agent should not be idle")
+	}
+	a.Arrived = true
 
 	a.Walking.Active = true
 	if a.IsIdle() {
@@ -201,7 +208,7 @@ func TestLegalActions_FullPhase(t *testing.T) {
 		t.Error("food should be legal in full phase with food nodes")
 	}
 	if !legal[ActPee] {
-		t.Error("pee should be legal with urinal/wc nodes")
+		t.Error("pee should be legal with wc nodes")
 	}
 }
 

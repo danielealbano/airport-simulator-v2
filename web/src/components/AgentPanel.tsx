@@ -37,20 +37,78 @@ function NeedBar({ label, value, icon, color }: { label: string; value: number; 
   );
 }
 
-function getStageInfo(stage: string): { label: string; icon: string; color: string } {
-  switch (stage) {
-    case 'to_checkin':
-      return { label: 'Going to Check-in', icon: '🎫', color: '#8b5cf6' };
-    case 'to_security':
-      return { label: 'Going to Security', icon: '🔐', color: '#f97316' };
-    case 'to_gate':
-      return { label: 'Going to Gate', icon: '🚪', color: '#06b6d4' };
-    case 'to_plane':
-      return { label: 'Going to Plane', icon: '✈️', color: '#84cc16' };
-    case 'done':
-      return { label: 'Done', icon: '✅', color: '#22c55e' };
+function StageProgress({ stage }: { stage: string }) {
+  const stages = [
+    { key: 'checkin', icon: '🎫', label: 'Check-in', doneAfter: ['to_security', 'to_gate', 'done'] },
+    { key: 'security', icon: '🔐', label: 'Security', doneAfter: ['to_gate', 'done'] },
+    { key: 'gate', icon: '🛫', label: 'Gate', doneAfter: ['done'] },
+  ];
+
+  return (
+    <div className="flex items-center gap-3">
+      {stages.map((s, i) => {
+        const isDone = s.doneAfter.includes(stage);
+        return (
+          <div key={s.key} className="flex items-center gap-1">
+            <span
+              className={`text-base transition-opacity ${isDone ? 'opacity-100' : 'opacity-30 grayscale'}`}
+              title={`${s.label}: ${isDone ? 'Done' : 'Pending'}`}
+            >
+              {s.icon}
+            </span>
+            {i < stages.length - 1 && (
+              <span className={`text-xs ${isDone ? 'text-green-400' : 'text-[var(--text-secondary)] opacity-30'}`}>→</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function getActionInfo(action: string): { label: string; icon: string; color: string } {
+  switch (action) {
+    case 'progress':
+      return { label: 'Walking', icon: '🚶', color: '#3b82f6' };
+    case 'food':
+      return { label: 'Eating', icon: '🍔', color: '#ef4444' };
+    case 'drink':
+      return { label: 'Drinking', icon: '🥤', color: '#3b82f6' };
+    case 'pee':
+      return { label: 'Bathroom', icon: '🚽', color: '#a855f7' };
+    case 'poo':
+      return { label: 'Bathroom', icon: '💩', color: '#78716c' };
+    case 'pee_on_ground':
+      return { label: 'Peeing (ground)', icon: '😳', color: '#ef4444' };
+    case 'poo_on_ground':
+      return { label: 'Pooping (ground)', icon: '😱', color: '#ef4444' };
+    case 'bench':
+      return { label: 'Resting', icon: '💺', color: '#78716c' };
+    case 'social':
+      return { label: 'Socializing', icon: '💬', color: '#ec4899' };
+    case 'calm':
+      return { label: 'Calming down', icon: '🧘', color: '#14b8a6' };
+    case 'sleep_on_ground':
+      return { label: 'Sleeping (ground)', icon: '😴', color: '#6b7280' };
+    case 'talk_to_passenger':
+      return { label: 'Chatting', icon: '🗣️', color: '#ec4899' };
+    case 'wait':
+      return { label: 'Waiting', icon: '⏳', color: '#6b7280' };
     default:
-      return { label: stage, icon: '❓', color: '#6b7280' };
+      return { label: action, icon: '❓', color: '#6b7280' };
+  }
+}
+
+function getZoneName(zone: number): string {
+  switch (zone) {
+    case -1:
+      return 'Outside';
+    case 0:
+      return 'Landside';
+    case 1:
+      return 'Airside';
+    default:
+      return 'Unknown';
   }
 }
 
@@ -74,7 +132,9 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
     );
   }
 
-  const stageInfo = getStageInfo(agent.stage);
+  const actionInfo = agent.task.active 
+    ? getActionInfo(agent.task.action) 
+    : { label: 'Idle', icon: '💤', color: '#6b7280' };
   const timeUntilDepart = agent.departAtSec - nowSec;
   const currentNode = nodes[agent.posNode];
   const targetNode = agent.task.active ? nodes[agent.task.targetNode] : null;
@@ -85,6 +145,11 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold">Agent #{agent.id}</h3>
         <div className="flex items-center gap-2">
+          {!agent.arrived && (
+            <span className="px-2 py-0.5 bg-gray-500/20 text-gray-400 rounded text-xs">
+              Pending
+            </span>
+          )}
           {agent.boarded && (
             <span className="px-2 py-0.5 bg-green-500/20 text-green-400 rounded text-xs">
               Boarded
@@ -95,7 +160,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
               Missed
             </span>
           )}
-          {!agent.done && (
+          {agent.arrived && !agent.done && (
             <span className="px-2 py-0.5 bg-blue-500/20 text-blue-400 rounded text-xs">
               Active
             </span>
@@ -103,19 +168,12 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
         </div>
       </div>
 
-      {/* Stage */}
-      <div className="mb-4 p-3 rounded-lg" style={{ backgroundColor: `${stageInfo.color}20` }}>
-        <div className="flex items-center gap-2">
-          <span className="text-xl">{stageInfo.icon}</span>
-          <div>
-            <div className="font-medium" style={{ color: stageInfo.color }}>
-              {stageInfo.label}
-            </div>
-            <div className="text-xs text-[var(--text-secondary)]">
-              Zone: {['Landside', 'Airside', 'Tarmac'][agent.zone] || 'Unknown'}
-            </div>
-          </div>
-        </div>
+      {/* Stage Progress - Subtle indicators */}
+      <div className="mb-4 flex items-center justify-between">
+        <StageProgress stage={agent.stage} />
+        <span className="text-xs text-[var(--text-secondary)]">
+          {getZoneName(agent.zone)}
+        </span>
       </div>
 
       {/* Flight Info */}
@@ -124,11 +182,25 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
           Flight Info
         </h4>
         <div className="grid grid-cols-2 gap-2 text-sm">
+          {!agent.arrived && (
+            <div>
+              <span className="text-[var(--text-secondary)]">Arrives in:</span>
+              <div className="font-mono text-gray-400">
+                {formatTime(agent.arrivesAtSec - nowSec)}
+              </div>
+            </div>
+          )}
           <div>
             <span className="text-[var(--text-secondary)]">Departs in:</span>
-            <div className={`font-mono ${timeUntilDepart < 600 ? 'text-red-400' : (timeUntilDepart < 1200 ? 'text-yellow-400' : '')}`}>
-              {formatTime(timeUntilDepart)}
-            </div>
+            {agent.boarded ? (
+              <div className="font-mono text-green-400">Boarded ✓</div>
+            ) : agent.missed ? (
+              <div className="font-mono text-red-400">MISSED</div>
+            ) : (
+              <div className={`font-mono ${timeUntilDepart < 600 ? 'text-red-400' : (timeUntilDepart < 1200 ? 'text-yellow-400' : '')}`}>
+                {formatTime(Math.max(0, timeUntilDepart))}
+              </div>
+            )}
           </div>
           <div>
             <span className="text-[var(--text-secondary)]">Score:</span>
@@ -138,28 +210,6 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
           </div>
         </div>
       </div>
-
-      {/* Current Task */}
-      {agent.task.active && (
-        <div className="mb-4">
-          <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
-            Current Task
-          </h4>
-          <div className="p-2 bg-[var(--bg-tertiary)] rounded text-sm">
-            <div className="flex justify-between">
-              <span className="capitalize">{agent.task.action.replace('_', ' ')}</span>
-              <span className="font-mono text-[var(--text-secondary)]">
-                {agent.task.remainSec.toFixed(0)}s
-              </span>
-            </div>
-            {targetNode && (
-              <div className="text-xs text-[var(--text-secondary)] mt-1">
-                Target: {targetNode.type} (Node {targetNode.id})
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Location */}
       <div className="mb-4">
@@ -187,7 +237,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
       </div>
 
       {/* Needs */}
-      <div>
+      <div className="mb-4">
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
           Needs
         </h4>
@@ -203,34 +253,85 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
         </div>
       </div>
 
-      {/* Route */}
-      <div className="mt-4">
+      {/* Current Task */}
+      <div className="p-3 rounded-lg" style={{ backgroundColor: `${actionInfo.color}20` }}>
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
-          Assigned Route
+          Current Action
         </h4>
-        <div className="flex items-center gap-1 text-xs flex-wrap">
-          {[
-            { label: 'Checkin', node: agent.checkinNode, done: agent.stage !== 'to_checkin' },
-            { label: 'Security', node: agent.secEntry, done: ['to_gate', 'to_plane', 'done'].includes(agent.stage) },
-            { label: 'Gate', node: agent.gateNode, done: ['to_plane', 'done'].includes(agent.stage) },
-            { label: 'Plane', node: agent.planeNode, done: agent.stage === 'done' },
-          ].map((step, i, arr) => (
-            <span key={step.label} className="flex items-center gap-1">
-              <span
-                className={`px-1.5 py-0.5 rounded ${
-                  step.done
-                    ? 'bg-green-500/20 text-green-400'
-                    : 'bg-[var(--bg-tertiary)] text-[var(--text-secondary)]'
-                }`}
-              >
-                {step.label} ({step.node})
-              </span>
-              {i < arr.length - 1 && <span className="text-[var(--text-secondary)]">→</span>}
-            </span>
-          ))}
+        <div className="flex items-center gap-2">
+          <span className="text-xl">{actionInfo.icon}</span>
+          <div className="flex-1">
+            <div className="font-medium" style={{ color: actionInfo.color }}>
+              {actionInfo.label}
+            </div>
+            {agent.task.active && (
+              <div className="text-xs text-[var(--text-secondary)]">
+                {agent.task.remainSec.toFixed(0)}s remaining
+                {targetNode && ` • ${targetNode.type.replace('_', ' ')}`}
+              </div>
+            )}
+          </div>
         </div>
+        
+        {/* Queue & Time Breakdown */}
+        {agent.task.active && agent.task.serviceSec > 0 && (
+          <div className="mt-3 pt-3 border-t border-[var(--border-color)]">
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div>
+                <span className="text-[var(--text-secondary)]">Service time:</span>
+                <div className="font-mono">{formatTime(agent.task.serviceSec)}</div>
+              </div>
+              {agent.task.queueLen > 0 && (
+                <>
+                  <div>
+                    <span className="text-[var(--text-secondary)]">Queue wait:</span>
+                    <div className="font-mono text-yellow-400">
+                      ~{formatTime(agent.task.queueWaitSec)}
+                    </div>
+                  </div>
+                  <div className="col-span-2">
+                    <span className="text-[var(--text-secondary)]">Queue position:</span>
+                    <div className="flex items-center gap-1 mt-1">
+                      {Array.from({ length: Math.min(agent.task.queueLen, 10) }).map((_, idx) => (
+                        <span
+                          key={idx}
+                          className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center ${
+                            idx < agent.task.queuePos
+                              ? 'bg-[var(--text-secondary)]'
+                              : idx === agent.task.queuePos
+                              ? 'bg-green-500 text-white'
+                              : 'bg-[var(--bg-tertiary)]'
+                          }`}
+                          title={idx === agent.task.queuePos ? 'You' : idx < agent.task.queuePos ? 'Ahead' : 'Behind'}
+                        >
+                          {idx === agent.task.queuePos ? '✓' : ''}
+                        </span>
+                      ))}
+                      {agent.task.queueLen > 10 && (
+                        <span className="text-[var(--text-secondary)]">+{agent.task.queueLen - 10}</span>
+                      )}
+                    </div>
+                    <div className="text-[var(--text-secondary)] mt-1">
+                      {agent.task.queuePos === 0 ? (
+                        <span className="text-green-400">Being served</span>
+                      ) : (
+                        <span>{agent.task.queuePos} ahead • {agent.task.queueLen - agent.task.queuePos - 1} behind</span>
+                      )}
+                    </div>
+                  </div>
+                </>
+              )}
+              {agent.task.queueLen === 0 && (
+                <div>
+                  <span className="text-[var(--text-secondary)]">Queue:</span>
+                  <div className="text-green-400">No wait</div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </div>
+
     </div>
   );
 }
-

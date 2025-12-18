@@ -49,9 +49,11 @@ export interface NeedsDTO {
 // Agent walking state
 export interface WalkStateDTO {
   active: boolean;
-  fromNode: number;
-  toNode: number;
-  progress: number;
+  path?: number[];    // Full path when walk-path mode
+  pathIdx: number;    // Current index in path
+  fromNode: number;   // Current segment start
+  toNode: number;     // Current segment end
+  progress: number;   // Progress on current segment
   totalDist: number;
 }
 
@@ -61,6 +63,10 @@ export interface TaskDTO {
   action: string;
   targetNode: number;
   remainSec: number;
+  serviceSec: number;     // Base action duration
+  queuePos: number;       // Position in queue (0 = being served)
+  queueLen: number;       // Total people in queue
+  queueWaitSec: number;   // Estimated wait time for queue
 }
 
 // Agent data
@@ -69,12 +75,14 @@ export interface AgentDTO {
   posNode: number;
   zone: number;
   stage: string;
+  entranceNode: number;
   checkinNode: number;
   secEntry: number;
   gateNode: number;
-  planeNode: number;
   flightId: number;
   departAtSec: number;
+  arrivesAtSec: number;
+  arrived: boolean;
   needs: NeedsDTO;
   walking: WalkStateDTO;
   task: TaskDTO;
@@ -104,14 +112,23 @@ export interface MetricsDTO {
   decisions: number;
   replayBufferSize: number;
   trainSteps: number;
+  avgLoss: number;
 }
 
 // Agent counts summary
 export interface AgentCountsDTO {
   total: number;
+  pending: number;
   active: number;
   boarded: number;
   missed: number;
+}
+
+// Episode statistics
+export interface EpisodeStatsDTO {
+  poiUsage: Record<string, number>;     // node type -> usage count
+  actionCounts: Record<string, number>; // action -> count
+  queueAbandons: number;                // total queue abandonments
 }
 
 // Full simulation state
@@ -122,19 +139,28 @@ export interface StateDTO {
   weather: WeatherDTO;
   metrics: MetricsDTO;
   agentCounts: AgentCountsDTO;
+  stats: EpisodeStatsDTO;  // Real-time episode statistics
+}
+
+// Simulation settings
+export interface SettingsDTO {
+  walkPath: boolean;
+  showWaypoints: boolean;
 }
 
 // WebSocket message types
 export interface WSMessage<T = unknown> {
-  type: 'state' | 'episode' | 'agents' | 'airport';
+  type: 'state' | 'episode' | 'agents' | 'airport' | 'settings';
   data: T;
 }
 
-// Episode completion message
+// Episode completion message (enhanced with stats and final agents)
 export interface EpisodeMessage {
   episode: number;
   return: number;
   phase: string;
+  stats: EpisodeStatsDTO;
+  finalAgents: AgentDTO[];
 }
 
 // Control message to server
@@ -142,4 +168,3 @@ export interface ControlMessage {
   type: 'speed' | 'pause';
   value: number;
 }
-

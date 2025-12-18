@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
+	"github.com/danielealbano/airport-simulator/pkg/airport"
 )
 
 // Observation dimensions
@@ -28,15 +29,15 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	timeLeft := clamp01((a.DepartAtSec - e.NowSec) / a.DepartAtSec)
 	stageNorm := float32(a.Stage) / float32(agent.StageDone)
 
-	// Zone one-hot
-	z0, z1, z2 := float32(0), float32(0), float32(0)
+	// Zone one-hot (3 zones: outside=-1, landside=0, airside=1)
+	zOut, z0, z1 := float32(0), float32(0), float32(0)
 	switch a.Zone {
-	case 0:
+	case airport.ZoneOutside:
+		zOut = 1
+	case airport.ZoneLandside:
 		z0 = 1
-	case 1:
+	case airport.ZoneAirside:
 		z1 = 1
-	case 2:
-		z2 = 1
 	}
 
 	// Local occupancy
@@ -56,6 +57,38 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		walking = a.Walking.Progress
 	}
 
+	// Boarding window status
+	boardingOpen := float32(0)
+	if e.IsBoardingOpen(a) {
+		boardingOpen = 1
+	}
+
+	// Time buffer: estimated time to gate vs time remaining
+	// Walking speed is ~1.6 m/s
+	distToGate := e.Airport.Distance(a.PosNode, a.GateNode)
+	if math.IsInf(float64(distToGate), 1) {
+		distToGate = e.MaxDist
+	}
+	etaToGate := distToGate / 1.6 // seconds to reach gate
+	timeRemaining := a.DepartAtSec - e.NowSec
+	timeBuffer := timeRemaining - etaToGate
+	// Normalize: positive = have buffer, negative = cutting it close
+	// Scale to 30-min boarding window
+	bufferNorm := clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
+
+	// Queue state for abandonment decisions
+	inQueue := float32(0)
+	queuePos := float32(0)
+	queueWaited := float32(0)
+	if a.IsInQueue() {
+		inQueue = 1
+		pos := e.QueuePosition(a)
+		if pos >= 0 {
+			queuePos = clamp01(float32(pos) / 10.0) // Normalize position (0-10 people)
+		}
+		queueWaited = clamp01(e.QueueWaitedSec(a) / 300.0) // Normalize wait time (0-5 min)
+	}
+
 	writeEnt(0, []float32{
 		// Needs (7)
 		a.Needs.Hunger,
@@ -69,7 +102,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		stageNorm,
 		timeLeft,
 		// Zone one-hot (3)
-		z0, z1, z2,
+		zOut, z0, z1,
 		// Context (5)
 		localOcc,
 		weatherComfort,
@@ -78,8 +111,13 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		patience,
 		// State (1)
 		walking,
-		// Padding (5)
-		0, 0, 0, 0, 0,
+		// Time awareness (2)
+		boardingOpen,
+		bufferNorm,
+		// Queue state (3)
+		inQueue,
+		queuePos,
+		queueWaited,
 	})
 
 	// Action candidate entities (entities 1..ActionCount)
@@ -132,6 +170,17 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		// Service time normalized
 		svcNorm := clamp01(act.ServiceTimeSec() / 180.0)
 
+		// Food-specific features (only relevant for ActFood)
+		foodPrefScore := float32(0)
+		foodCuisineNorm := float32(0)
+		if act == agent.ActFood && target >= 0 && target < len(e.Airport.Nodes) {
+			cuisine := e.Airport.Nodes[target].Cuisine
+			if cuisine >= 0 && int(cuisine) < len(a.Profile.FoodPrefs) {
+				foodPrefScore = a.Profile.FoodPrefs[cuisine]
+				foodCuisineNorm = float32(cuisine) / float32(airport.CuisineCount)
+			}
+		}
+
 		writeEnt(1+actIdx, []float32{
 			distNorm,
 			occNorm,
@@ -143,8 +192,11 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 			panicPen,
 			isGround,
 			svcNorm,
-			// Padding (14)
-			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+			// Food-specific (2)
+			foodPrefScore,
+			foodCuisineNorm,
+			// Padding (12)
+			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		})
 	}
 
@@ -174,4 +226,3 @@ func (e *Env) urgencyForAction(a *agent.Agent, act agent.Action) float32 {
 		return 0
 	}
 }
-

@@ -17,6 +17,7 @@ type EpisodeMetrics struct {
 	Decisions     int       `json:"decisions"`
 	ReplaySize    int       `json:"replay_size"`
 	Epsilon       float32   `json:"epsilon"`
+	AvgLoss       float32   `json:"avg_loss"`
 	AgentsBoarded int       `json:"agents_boarded"`
 	AgentsMissed  int       `json:"agents_missed"`
 	AvgNeeds      []float32 `json:"avg_needs"`

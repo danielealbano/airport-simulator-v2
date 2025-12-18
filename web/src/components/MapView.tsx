@@ -6,6 +6,7 @@ interface MapViewProps {
   agents: AgentDTO[];
   selectedAgentId: number | null;
   onSelectAgent: (id: number | null) => void;
+  showWaypoints?: boolean;
 }
 
 const NODE_COLORS: Record<string, string> = {
@@ -14,7 +15,6 @@ const NODE_COLORS: Record<string, string> = {
   security_entry: '#f97316',
   security_exit: '#f97316',
   gate: '#06b6d4',
-  plane: '#84cc16',
   food: '#ef4444',
   drink: '#3b82f6',
   wc: '#a855f7',
@@ -22,14 +22,18 @@ const NODE_COLORS: Record<string, string> = {
   bench: '#78716c',
   social_spot: '#ec4899',
   calm_spot: '#14b8a6',
+  smoking_area: '#78716c',
+  bus_drop: '#3b82f6',
+  car_drop: '#22c55e',
+  taxi_drop: '#eab308',
+  entrance: '#f97316',
 };
 
 const NODE_ICONS: Record<string, string> = {
   checkin: '🎫',
   security_entry: '🚪',
   security_exit: '✓',
-  gate: '🚪',
-  plane: '✈️',
+  gate: '🛫',
   food: '🍔',
   drink: '🥤',
   wc: '🚻',
@@ -37,15 +41,25 @@ const NODE_ICONS: Record<string, string> = {
   bench: '💺',
   social_spot: '💬',
   calm_spot: '🧘',
+  smoking_area: '🚬',
+  bus_drop: '🚌',
+  car_drop: '🚗',
+  taxi_drop: '🚕',
+  entrance: '🚪',
 };
 
-const ZONE_COLORS = [
-  { fill: 'rgba(59, 130, 246, 0.2)', stroke: 'rgba(59, 130, 246, 0.6)' }, // landside - blue
-  { fill: 'rgba(34, 197, 94, 0.2)', stroke: 'rgba(34, 197, 94, 0.6)' },   // airside - green
-  { fill: 'rgba(234, 179, 8, 0.2)', stroke: 'rgba(234, 179, 8, 0.6)' },   // tarmac - yellow
-];
+// Node radii in map units - must match pkg/airport/generate.go constants
+const NODE_VISUAL_RADIUS = 4;
+const WAYPOINT_VISUAL_RADIUS = 2;
 
-export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: MapViewProps) {
+// Zone colors by zone ID: -1=outside, 0=landside, 1=airside
+const ZONE_COLORS: Record<number, { fill: string; stroke: string }> = {
+  [-1]: { fill: 'rgba(156, 163, 175, 0.2)', stroke: 'rgba(156, 163, 175, 0.6)' }, // outside - gray
+  [0]: { fill: 'rgba(59, 130, 246, 0.2)', stroke: 'rgba(59, 130, 246, 0.6)' },   // landside - blue
+  [1]: { fill: 'rgba(34, 197, 94, 0.2)', stroke: 'rgba(34, 197, 94, 0.6)' },     // airside - green
+};
+
+export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false }: MapViewProps) {
   const { viewBox, scale, width, height } = useMemo(() => {
     if (!airport || airport.zones.length === 0) {
       return { viewBox: '0 0 600 200', scale: 1, width: 600, height: 200 };
@@ -85,18 +99,19 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
     if (agent.missed) return '#ef4444';
     if (agent.done) return '#6b7280';
     switch (agent.stage) {
+      case 'to_entrance': return '#9ca3af';
       case 'to_checkin': return '#8b5cf6';
       case 'to_security': return '#f97316';
       case 'to_gate': return '#06b6d4';
-      case 'to_plane': return '#84cc16';
       default: return '#3b82f6';
     }
   }, []);
 
   const getNodeRadius = useCallback((node: NodeDTO) => {
-    if (node.type === 'waypoint') return 2 * scale;
-    return 4 * scale;
-  }, [scale]);
+    // Use fixed radii in map units to match generation spacing constraints
+    if (node.type === 'waypoint') return WAYPOINT_VISUAL_RADIUS;
+    return NODE_VISUAL_RADIUS;
+  }, []);
 
   if (!airport) {
     return (
@@ -125,13 +140,14 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
         }}
       >
       {/* Zone backgrounds - skip invalid bounds */}
-      {airport.zones.map((zone, i) => {
+      {airport.zones.map((zone) => {
         const zoneW = zone.maxX - zone.minX;
         const zoneH = zone.maxY - zone.minY;
         // Skip zones with invalid dimensions
         if (zoneW <= 0 || zoneH <= 0 || !isFinite(zone.minX) || !isFinite(zone.minY)) {
           return null;
         }
+        const colors = ZONE_COLORS[zone.id] || { fill: 'transparent', stroke: '#666' };
         return (
           <rect
             key={`zone-${zone.id}`}
@@ -139,8 +155,8 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
             y={zone.minY}
             width={zoneW}
             height={zoneH}
-            fill={ZONE_COLORS[i]?.fill || 'transparent'}
-            stroke={ZONE_COLORS[i]?.stroke || '#666'}
+            fill={colors.fill}
+            stroke={colors.stroke}
             strokeWidth={1}
             rx={3}
           />
@@ -181,6 +197,11 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
           const to = airport.nodes[edge.to];
           if (!from || !to) return null;
           
+          // Skip edges involving waypoints if showWaypoints is false
+          if (!showWaypoints && (from.type === 'waypoint' || to.type === 'waypoint')) {
+            return null;
+          }
+          
           return (
             <line
               key={`edge-${i}`}
@@ -199,6 +220,12 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
       {/* Nodes */}
       {airport.nodes.map((node) => {
         const isWaypoint = node.type === 'waypoint';
+        
+        // Skip waypoints if showWaypoints is false
+        if (isWaypoint && !showWaypoints) {
+          return null;
+        }
+        
         const color = NODE_COLORS[node.type] || '#6b7280';
         const icon = NODE_ICONS[node.type];
         
@@ -227,7 +254,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
         );
       })}
 
-      {/* Agents */}
+      {/* Agents - rendered from pre-filtered list (arrived, not boarded, not missed) */}
       {agents.map((agent) => {
         const isSelected = agent.id === selectedAgentId;
         const color = getAgentColor(agent);
@@ -263,7 +290,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
             <circle
               cx={agent.posX}
               cy={agent.posY}
-              r={isSelected ? 5 * scale : 3 * scale}
+              r={isSelected ? NODE_VISUAL_RADIUS * 0.7 : NODE_VISUAL_RADIUS * 0.5}
               fill={color}
               stroke={isSelected ? '#fff' : 'transparent'}
               strokeWidth={isSelected ? 1.5 : 0}
@@ -277,7 +304,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: Map
               <circle
                 cx={agent.posX}
                 cy={agent.posY}
-                r={8 * scale}
+                r={NODE_VISUAL_RADIUS * 1.3}
                 fill="transparent"
                 stroke={color}
                 strokeWidth={0.5}

@@ -11,7 +11,7 @@ const (
 	ActProgress Action = iota // Go to next stage
 	ActFood                   // Go eat at food stall
 	ActDrink                  // Go drink
-	ActPee                    // Go to urinal or WC to pee
+	ActPee                    // Go to WC to pee
 	ActPoo                    // Go to WC to poo
 	ActPeeOnGround            // Emergency pee at current position
 	ActPooOnGround            // Emergency poo at current position
@@ -92,7 +92,7 @@ func (a Action) TargetNodeType() airport.NodeType {
 	case ActDrink:
 		return airport.NodeDrink
 	case ActPee:
-		return airport.NodeUrinal // Prefers urinal, can fall back to WC
+		return airport.NodeWC
 	case ActPoo:
 		return airport.NodeWC
 	case ActBench:
@@ -114,33 +114,33 @@ func (a Action) ServiceTimeSec() float32 {
 	case ActProgress:
 		return 0 // Just travel time
 	case ActFood:
-		return 120
+		return 60
 	case ActDrink:
-		return 60
-	case ActPee:
-		return 20 // At urinal
-	case ActPoo:
-		return 60 // At WC stall
-	case ActPeeOnGround:
-		return 15
-	case ActPooOnGround:
 		return 30
+	case ActPee:
+		return 15 // At WC
+	case ActPoo:
+		return 30 // At WC stall
+	case ActPeeOnGround:
+		return 7.5
+	case ActPooOnGround:
+		return 15
 	case ActBench:
-		return 180
+		return 60
 	case ActSocial:
-		return 120
+		return 60
 	case ActCalm:
-		return 60
+		return 30
 	case ActSmoke:
-		return 90 // One cigarette
+		return 45 // One cigarette
 	case ActSleepOnGround:
-		return 120
-	case ActTalkToPassenger:
 		return 60
+	case ActTalkToPassenger:
+		return 30
 	case ActWait:
-		return 5
+		return 2.5
 	default:
-		return 5
+		return 2.5
 	}
 }
 
@@ -149,11 +149,11 @@ func (a Action) ServiceTimeSec() float32 {
 func (a Action) PanicPenalty() float32 {
 	switch a {
 	case ActPeeOnGround:
-		return 0.15
+		return 0.30
 	case ActPooOnGround:
-		return 0.25
+		return 0.50
 	case ActSleepOnGround:
-		return 0.05
+		return 0.10
 	default:
 		return 0
 	}
@@ -258,8 +258,8 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 	legal[ActProgress] = true
 	legal[ActWait] = true
 
-	// No POIs on tarmac
-	if agent.Zone == airport.ZoneTarmac {
+	// No POIs in outside zone
+	if agent.Zone == airport.ZoneOutside {
 		return legal
 	}
 
@@ -276,9 +276,7 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 
 	legal[ActFood] = has(airport.NodeFood)
 	legal[ActDrink] = has(airport.NodeDrink)
-
-	// Pee: can use urinal or WC
-	legal[ActPee] = has(airport.NodeUrinal) || has(airport.NodeWC)
+	legal[ActPee] = has(airport.NodeWC)
 	legal[ActPoo] = has(airport.NodeWC)
 
 	legal[ActBench] = has(airport.NodeBench)

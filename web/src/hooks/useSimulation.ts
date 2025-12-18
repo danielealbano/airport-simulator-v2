@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { AirportDTO, StateDTO, EpisodeMessage, ControlMessage } from '../types';
+import type { AirportDTO, StateDTO, EpisodeMessage, ControlMessage, SettingsDTO } from '../types';
 
 interface UseSimulationOptions {
   wsUrl?: string;
@@ -11,6 +11,7 @@ interface SimulationState {
   airport: AirportDTO | null;
   state: StateDTO | null;
   episodes: EpisodeMessage[];
+  settings: SettingsDTO;
   error: string | null;
 }
 
@@ -32,6 +33,7 @@ export function useSimulation(options: UseSimulationOptions = {}) {
     airport: null,
     state: null,
     episodes: [],
+    settings: { walkPath: false, showWaypoints: false },
     error: null,
   });
 
@@ -51,6 +53,19 @@ export function useSimulation(options: UseSimulationOptions = {}) {
     }
   }, [apiUrl]);
 
+  // Fetch settings
+  const fetchSettings = useCallback(async () => {
+    try {
+      const response = await fetch(`${apiUrl}/api/settings`);
+      if (response.ok) {
+        const settings = await response.json();
+        setSimState((prev) => ({ ...prev, settings }));
+      }
+    } catch (err) {
+      console.error('Failed to fetch settings:', err);
+    }
+  }, [apiUrl]);
+
   // Connect to WebSocket
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
@@ -61,6 +76,7 @@ export function useSimulation(options: UseSimulationOptions = {}) {
       console.log('WebSocket connected');
       setSimState((prev) => ({ ...prev, connected: true, error: null }));
       fetchAirport();
+      fetchSettings();
     };
 
     ws.onmessage = (event) => {
@@ -81,6 +97,10 @@ export function useSimulation(options: UseSimulationOptions = {}) {
               ...prev,
               episodes: [...prev.episodes.slice(-99), msg.data],
             }));
+            break;
+          case 'settings':
+            // Simulation settings received
+            setSimState((prev) => ({ ...prev, settings: msg.data }));
             break;
           case 'agents':
             // Partial update (not implemented yet)
@@ -107,7 +127,7 @@ export function useSimulation(options: UseSimulationOptions = {}) {
     };
 
     wsRef.current = ws;
-  }, [wsUrl, fetchAirport]);
+  }, [wsUrl, fetchAirport, fetchSettings]);
 
   // Send control message
   const sendControl = useCallback((msg: ControlMessage) => {

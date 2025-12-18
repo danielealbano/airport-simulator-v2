@@ -2,7 +2,6 @@ import type { StateDTO } from '../types';
 
 interface InfoPanelProps {
   state: StateDTO | null;
-  connected: boolean;
 }
 
 function formatTime(seconds: number): string {
@@ -32,20 +31,12 @@ function Stat({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-export function InfoPanel({ state, connected }: InfoPanelProps) {
+export function InfoPanel({ state }: InfoPanelProps) {
   const metrics = state?.metrics;
   const counts = state?.agentCounts;
 
   return (
     <div className="space-y-3 h-full overflow-y-auto">
-      {/* Connection status */}
-      <div className="flex items-center gap-2 text-xs">
-        <div className={`w-2 h-2 rounded-full ${connected ? 'bg-green-500' : 'bg-red-500'}`} />
-        <span className="text-[var(--text-secondary)]">
-          {connected ? 'Connected' : 'Disconnected'}
-        </span>
-      </div>
-
       {/* Training Metrics */}
       <div>
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">Training</h4>
@@ -78,6 +69,7 @@ export function InfoPanel({ state, connected }: InfoPanelProps) {
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">Agents</h4>
         <div className="space-y-1">
           <Stat label="Total" value={counts?.total ?? '-'} />
+          <Stat label="Pending" value={counts?.pending ?? '-'} />
           <Stat label="Active" value={counts?.active ?? '-'} />
           <Stat label="Boarded" value={counts?.boarded ?? '-'} />
           <Stat label="Missed" value={counts?.missed ?? '-'} />
@@ -85,16 +77,24 @@ export function InfoPanel({ state, connected }: InfoPanelProps) {
         {counts && counts.total > 0 && (
           <div className="mt-2 flex gap-0.5 h-2">
             <div
+              className="bg-gray-500 rounded-sm transition-all"
+              style={{ width: `${(counts.pending / counts.total) * 100}%` }}
+              title="Pending"
+            />
+            <div
               className="bg-blue-500 rounded-sm transition-all"
               style={{ width: `${(counts.active / counts.total) * 100}%` }}
+              title="Active"
             />
             <div
               className="bg-green-500 rounded-sm transition-all"
               style={{ width: `${(counts.boarded / counts.total) * 100}%` }}
+              title="Boarded"
             />
             <div
               className="bg-red-500 rounded-sm transition-all"
               style={{ width: `${(counts.missed / counts.total) * 100}%` }}
+              title="Missed"
             />
           </div>
         )}
@@ -107,9 +107,101 @@ export function InfoPanel({ state, connected }: InfoPanelProps) {
           <Stat label="Decisions" value={metrics?.decisions ?? '-'} />
           <Stat label="Replay" value={metrics?.replayBufferSize ?? '-'} />
           <Stat label="Train Steps" value={metrics?.trainSteps ?? '-'} />
+          <Stat label="Avg Loss" value={metrics?.avgLoss?.toFixed(6) ?? '-'} />
         </div>
+      </div>
+
+      {/* Episode Stats */}
+      <div>
+        <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">Episode Stats</h4>
+        
+        {/* POI Usage */}
+        {state?.stats && Object.keys(state.stats.poiUsage).length > 0 && (
+          <div className="mb-2">
+            <span className="text-xs text-[var(--text-secondary)]">POI Usage:</span>
+            <div className="flex flex-wrap gap-1 mt-1">
+              {Object.entries(state.stats.poiUsage)
+                .filter(([, count]) => count > 0)
+                .sort(([, a], [, b]) => b - a)
+                .map(([type, count]) => (
+                  <span
+                    key={type}
+                    className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-tertiary)]"
+                    title={type}
+                  >
+                    {getPOIIcon(type)}{count}
+                  </span>
+                ))}
+            </div>
+          </div>
+        )}
+
+        {/* Action Counts */}
+        {state?.stats && Object.keys(state.stats.actionCounts).length > 0 && (
+          <div className="mb-2">
+            <span className="text-xs text-[var(--text-secondary)]">Actions:</span>
+            <div className="flex flex-wrap gap-1 mt-1">
+              {Object.entries(state.stats.actionCounts)
+                .filter(([, count]) => count > 0)
+                .sort(([, a], [, b]) => b - a)
+                .slice(0, 8) // Show top 8 actions
+                .map(([action, count]) => (
+                  <span
+                    key={action}
+                    className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-tertiary)]"
+                    title={action}
+                  >
+                    {getActionIcon(action)}{count}
+                  </span>
+                ))}
+              {/* Queue Abandons */}
+              {(state?.stats?.queueAbandons ?? 0) > 0 && (
+                <span
+                  className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-tertiary)]"
+                  title="Queue Abandons"
+                >
+                  🏃{state?.stats?.queueAbandons}
+                </span>
+              )}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
+}
+
+function getPOIIcon(type: string): string {
+  switch (type) {
+    case 'food': return '🍔';
+    case 'drink': return '🥤';
+    case 'wc': return '🚽';
+    case 'urinal': return '🚾';
+    case 'bench': return '💺';
+    case 'social_spot': return '💬';
+    case 'calm_spot': return '🧘';
+    case 'smoking_area': return '🚬';
+    default: return '📍';
+  }
+}
+
+function getActionIcon(action: string): string {
+  switch (action) {
+    case 'progress': return '🚶';
+    case 'food': return '🍔';
+    case 'drink': return '🥤';
+    case 'pee': return '🚽';
+    case 'poo': return '💩';
+    case 'pee_on_ground': return '😳';
+    case 'poo_on_ground': return '😱';
+    case 'bench': return '💺';
+    case 'social': return '💬';
+    case 'calm': return '🧘';
+    case 'smoke': return '🚬';
+    case 'sleep_on_ground': return '😴';
+    case 'talk_to_passenger': return '🗣️';
+    case 'wait': return '⏳';
+    default: return '❓';
+  }
 }
 

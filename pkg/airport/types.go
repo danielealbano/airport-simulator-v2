@@ -9,16 +9,18 @@ const (
 	NodeCheckin
 	NodeSecurityEntry
 	NodeSecurityExit
-	NodeGate
-	NodePlane
+	NodeGate // Handles both gate check and boarding
 	NodeFood
 	NodeDrink
 	NodeWC
-	NodeUrinal // Pee-only, faster service
 	NodeBench
 	NodeSocialSpot
 	NodeCalmSpot
 	NodeSmokingArea
+	NodeBusDrop
+	NodeCarDrop
+	NodeTaxiDrop
+	NodeEntrance
 )
 
 // String returns the string representation of a NodeType.
@@ -34,16 +36,12 @@ func (t NodeType) String() string {
 		return "security_exit"
 	case NodeGate:
 		return "gate"
-	case NodePlane:
-		return "plane"
 	case NodeFood:
 		return "food"
 	case NodeDrink:
 		return "drink"
 	case NodeWC:
 		return "wc"
-	case NodeUrinal:
-		return "urinal"
 	case NodeBench:
 		return "bench"
 	case NodeSocialSpot:
@@ -52,6 +50,14 @@ func (t NodeType) String() string {
 		return "calm_spot"
 	case NodeSmokingArea:
 		return "smoking_area"
+	case NodeBusDrop:
+		return "bus_drop"
+	case NodeCarDrop:
+		return "car_drop"
+	case NodeTaxiDrop:
+		return "taxi_drop"
+	case NodeEntrance:
+		return "entrance"
 	default:
 		return "unknown"
 	}
@@ -61,24 +67,27 @@ func (t NodeType) String() string {
 type Zone int
 
 const (
-	ZoneLandside Zone = 0 // Check-in area, pre-security
-	ZoneAirside  Zone = 1 // Post-security, gates area
-	ZoneTarmac   Zone = 2 // Plane boarding area
+	ZoneOutside  Zone = -1 // Drop-off area outside airport
+	ZoneLandside Zone = 0  // Check-in area, pre-security
+	ZoneAirside  Zone = 1  // Post-security, gates area
 )
 
 // String returns the string representation of a Zone.
 func (z Zone) String() string {
 	switch z {
+	case ZoneOutside:
+		return "outside"
 	case ZoneLandside:
 		return "landside"
 	case ZoneAirside:
 		return "airside"
-	case ZoneTarmac:
-		return "tarmac"
 	default:
 		return "unknown"
 	}
 }
+
+// CuisineCount is the number of cuisine types (matches agent.CuisineCount).
+const CuisineCount = 5
 
 // Node represents a location in the airport graph.
 type Node struct {
@@ -91,6 +100,9 @@ type Node struct {
 	BaseServiceSec float32
 	BaseQueueSec   float32
 	Capacity       int
+
+	// Food node specific: cuisine type (0-4), -1 for non-food nodes
+	Cuisine int8
 }
 
 // Edge represents a connection between two nodes.
@@ -127,4 +139,3 @@ func (a *Airport) GetNodesByTypeZone(zone Zone, nodeType NodeType) []int {
 func (a *Airport) NodeCount() int {
 	return len(a.Nodes)
 }
-

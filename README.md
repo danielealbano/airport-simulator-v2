@@ -38,7 +38,7 @@ make train
 
 ```bash
 # Basic training
-./bin/train --episodes=200 --agents=64
+./bin/train --episodes=500 --agents=64
 
 # Resume from checkpoint
 ./bin/train --load=./runs/full/qnet_ep_000100.json --episodes=300
@@ -105,7 +105,7 @@ Input (336) → Dense (256, LeakyReLU) → Dense (256, LeakyReLU) → Dense (192
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| episodes | 200 | Training episodes |
+| episodes | 500 | Training episodes |
 | agents | 64 | Agents per episode |
 | replay | 20000 | Replay buffer size |
 | batch | 64 | Minibatch size |

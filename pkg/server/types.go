@@ -29,12 +29,12 @@ type AirportDTO struct {
 
 // ZoneDTO represents zone bounds for rendering.
 type ZoneDTO struct {
-	ID     int     `json:"id"`
-	Name   string  `json:"name"`
-	MinX   float32 `json:"minX"`
-	MinY   float32 `json:"minY"`
-	MaxX   float32 `json:"maxX"`
-	MaxY   float32 `json:"maxY"`
+	ID   int     `json:"id"`
+	Name string  `json:"name"`
+	MinX float32 `json:"minX"`
+	MinY float32 `json:"minY"`
+	MaxX float32 `json:"maxX"`
+	MaxY float32 `json:"maxY"`
 }
 
 // NeedsDTO represents agent needs.
@@ -52,39 +52,47 @@ type NeedsDTO struct {
 // WalkStateDTO represents agent walking state.
 type WalkStateDTO struct {
 	Active    bool    `json:"active"`
-	FromNode  int     `json:"fromNode"`
-	ToNode    int     `json:"toNode"`
-	Progress  float32 `json:"progress"`
+	Path      []int   `json:"path,omitempty"` // Full path when walk-path mode
+	PathIdx   int     `json:"pathIdx"`        // Current index in path
+	FromNode  int     `json:"fromNode"`       // Current segment start
+	ToNode    int     `json:"toNode"`         // Current segment end
+	Progress  float32 `json:"progress"`       // Progress on current segment
 	TotalDist float32 `json:"totalDist"`
 }
 
 // TaskDTO represents an ongoing task.
 type TaskDTO struct {
-	Active     bool    `json:"active"`
-	Action     string  `json:"action"`
-	TargetNode int     `json:"targetNode"`
-	RemainSec  float32 `json:"remainSec"`
+	Active       bool    `json:"active"`
+	Action       string  `json:"action"`
+	TargetNode   int     `json:"targetNode"`
+	RemainSec    float32 `json:"remainSec"`
+	ServiceSec   float32 `json:"serviceSec"`   // Base action duration
+	QueuePos     int     `json:"queuePos"`     // Position in queue (0 = being served)
+	QueueLen     int     `json:"queueLen"`     // Total people in queue
+	QueueWaitSec float32 `json:"queueWaitSec"` // Estimated wait time for queue
 }
 
 // AgentDTO represents an agent for JSON serialization.
 type AgentDTO struct {
-	ID          int          `json:"id"`
-	PosNode     int          `json:"posNode"`
-	Zone        int          `json:"zone"`
-	Stage       string       `json:"stage"`
-	CheckinNode int          `json:"checkinNode"`
-	SecEntry    int          `json:"secEntry"`
-	GateNode    int          `json:"gateNode"`
-	PlaneNode   int          `json:"planeNode"`
-	FlightID    int          `json:"flightId"`
-	DepartAtSec float32      `json:"departAtSec"`
-	Needs       NeedsDTO     `json:"needs"`
-	Walking     WalkStateDTO `json:"walking"`
-	Task        TaskDTO      `json:"task"`
-	Done        bool         `json:"done"`
-	Missed      bool         `json:"missed"`
-	Boarded     bool         `json:"boarded"`
-	Score       float32      `json:"score"`
+	ID           int          `json:"id"`
+	PosNode      int          `json:"posNode"`
+	Zone         int          `json:"zone"`
+	Stage        string       `json:"stage"`
+	EntranceNode int          `json:"entranceNode"`
+	CheckinNode  int          `json:"checkinNode"`
+	SecEntry     int          `json:"secEntry"`
+	GateNode     int          `json:"gateNode"`
+	FlightID     int          `json:"flightId"`
+	DepartAtSec  float32      `json:"departAtSec"`
+	ArrivesAtSec float32      `json:"arrivesAtSec"`
+	Arrived      bool         `json:"arrived"`
+	Needs        NeedsDTO     `json:"needs"`
+	Walking      WalkStateDTO `json:"walking"`
+	Task         TaskDTO      `json:"task"`
+	Done         bool         `json:"done"`
+	Missed       bool         `json:"missed"`
+	Boarded      bool         `json:"boarded"`
+	Score        float32      `json:"score"`
 	// Interpolated position for smooth rendering
 	PosX float32 `json:"posX"`
 	PosY float32 `json:"posY"`
@@ -108,11 +116,13 @@ type MetricsDTO struct {
 	Decisions        int     `json:"decisions"`
 	ReplayBufferSize int     `json:"replayBufferSize"`
 	TrainSteps       int     `json:"trainSteps"`
+	AvgLoss          float32 `json:"avgLoss"`
 }
 
 // AgentCountsDTO summarizes agent states.
 type AgentCountsDTO struct {
 	Total   int `json:"total"`
+	Pending int `json:"pending"` // Not yet arrived at airport
 	Active  int `json:"active"`
 	Boarded int `json:"boarded"`
 	Missed  int `json:"missed"`
@@ -120,12 +130,13 @@ type AgentCountsDTO struct {
 
 // StateDTO represents the full simulation state sent via WebSocket.
 type StateDTO struct {
-	NowSec      float32        `json:"nowSec"`
-	MaxSimSec   float32        `json:"maxSimSec"`
-	Agents      []AgentDTO     `json:"agents"`
-	Weather     WeatherDTO     `json:"weather"`
-	Metrics     MetricsDTO     `json:"metrics"`
-	AgentCounts AgentCountsDTO `json:"agentCounts"`
+	NowSec      float32         `json:"nowSec"`
+	MaxSimSec   float32         `json:"maxSimSec"`
+	Agents      []AgentDTO      `json:"agents"`
+	Weather     WeatherDTO      `json:"weather"`
+	Metrics     MetricsDTO      `json:"metrics"`
+	AgentCounts AgentCountsDTO  `json:"agentCounts"`
+	Stats       EpisodeStatsDTO `json:"stats"` // Real-time episode statistics
 }
 
 // WSMessage represents a WebSocket message.
@@ -140,3 +151,24 @@ type ControlMessage struct {
 	Value float64 `json:"value,omitempty"`
 }
 
+// EpisodeStatsDTO represents statistics collected during an episode.
+type EpisodeStatsDTO struct {
+	POIUsage      map[string]int `json:"poiUsage"`      // node type -> usage count
+	ActionCounts  map[string]int `json:"actionCounts"`  // action -> count
+	QueueAbandons int            `json:"queueAbandons"` // total queue abandonments
+}
+
+// EpisodeSummaryDTO represents complete episode data for history.
+type EpisodeSummaryDTO struct {
+	Episode     int             `json:"episode"`
+	Return      float32         `json:"return"`
+	Phase       string          `json:"phase"`
+	Stats       EpisodeStatsDTO `json:"stats"`
+	FinalAgents []AgentDTO      `json:"finalAgents"`
+}
+
+// SettingsDTO represents simulation settings sent to clients.
+type SettingsDTO struct {
+	WalkPath      bool `json:"walkPath"`
+	ShowWaypoints bool `json:"showWaypoints"`
+}
