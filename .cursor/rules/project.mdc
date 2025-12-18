@@ -1,0 +1,67 @@
+---
+description: Airport Simulator - Agent Trainer
+alwaysApply: true
+---
+You are working on an **airport simulator** where agent behavior is driven by a **Multi-head Attention + Dense network** trained with **DQN (Deep Q-Network)**.
+
+## Tech Stack
+- **Language**: Go
+- **NN Library**: `github.com/openfluke/loom/nn`
+- **Compute**: CPU inference only (no GPU)
+
+## Project Structure
+```
+airport-simulator-2/
+├── cmd/
+│   └── train/main.go          # Training CLI
+├── pkg/
+│   ├── airport/               # Map generation, pathfinding
+│   ├── agent/                 # Agent types, actions, needs
+│   ├── env/                   # Environment, observation, queues
+│   ├── nn/                    # Neural network, replay buffer
+│   ├── config/                # Configuration structs
+│   └── logging/               # Structured logging, tracefiles
+├── Makefile
+└── go.mod
+```
+
+## Map Representation
+- Graph-based: nodes connected by edges with KNN connectivity
+- Seed-based generation for reproducibility
+- Three zones:
+  - **Landside (zone0)**: Check-in area, pre-security
+  - **Airside (zone1)**: Post-security, gates area
+  - **Tarmac (zone2)**: Plane boarding area
+
+## Node Types
+- Waypoint, Checkin, SecurityEntry, SecurityExit, Gate, Plane
+- POIs: Food, Drink, WC, Urinal, Bench, SocialSpot, CalmSpot
+
+## Agent Model
+- **Stages**: ToCheckin → ToSecurity → ToGate → ToPlane → Done
+- **Actions** (13): Progress, Food, Drink, Pee, Poo, PeeOnGround, PooOnGround, Bench, Social, Calm, SleepOnGround, TalkToPassenger, Wait
+- **Needs** (7): Hunger, Thirst, Pee, Poo, Tired, Social, Panic
+- **Profile**: FoodPrefs, Introvert, StressProne, Patience, WorkType
+- **Observation**: 14 entities × 24 dims = 336 floats (self + 13 action candidates)
+
+## Simulation Features
+- FIFO queues at POI nodes
+- Continuous walking with progress tracking
+- Flight schedule with gate assignments
+- Weather effects (temperature, rain, snow, humidity)
+- Agent profiles affect need rates
+
+## Training
+- DQN with experience replay buffer
+- Epsilon-greedy exploration with decay
+- Target network synced periodically
+- Curriculum learning: 4 phases (checkin, security, gate, full)
+- Model checkpoint saved as JSON
+- JSONL metrics and tracefiles
+
+## CLI Flags
+- `--episodes`, `--agents`, `--seed`, `--phase`
+- Airport: `--z0w/h`, `--z1w/h`, `--z2w/h`, `--knn`, `--checkins`, `--securities`, `--gates`
+- POIs: `--food0/1`, `--drink0/1`, `--wc0/1`, `--urinal0/1`, `--bench0/1`
+- DQN: `--replay`, `--batch`, `--gamma`, `--lr`, `--eps-start/end`
+- `--load` to resume, `--save-every` for checkpoints

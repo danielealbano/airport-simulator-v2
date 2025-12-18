@@ -1,0 +1,126 @@
+.PHONY: all build build-backend build-frontend test clean train web-dev web-build docker-build docker-run docker-run-args
+
+# Default target
+all: build
+
+# Build all (backend + frontend)
+build: build-backend build-frontend
+
+# Build Go backend
+build-backend:
+	go build -o dist/train ./
+
+# Build frontend for production
+build-frontend:
+	cd web && npm install && npm run build
+
+# Run all tests
+test:
+	timeout 60 go test ./pkg/... -v
+
+# Run tests with coverage
+cover:
+	go test ./pkg/... -cover -coverprofile=coverage.out
+	go tool cover -html=coverage.out -o coverage.html
+
+# Clean build artifacts
+clean:
+	rm -rf dist/
+	rm -f coverage.out coverage.html
+	rm -rf runs/
+	rm -rf web/dist web/node_modules
+
+# Quick training run (short episodes for testing)
+train-quick: build-backend
+	./dist/train --episodes=5 --agents=8 --max-sim-sec=300 --out=./runs/quick
+
+# Full training run
+train: build-backend
+	./dist/train --episodes=200 --agents=64 --out=./runs/full
+
+# Training with visualization enabled
+train-viz: build
+	./dist/train --episodes=200 --agents=64 --out=./runs/viz --viz --viz-port=8080
+
+# Quick training with visualization
+train-quick-viz: build
+	./dist/train --episodes=10 --agents=16 --max-sim-sec=600 --out=./runs/quick-viz --viz --viz-port=8080
+
+# Resume training from last checkpoint with visualization
+resume-viz: build
+	./dist/train --resume --episodes=200 --agents=64 --out=./runs/viz --viz --viz-port=8080
+
+# Resume training from last checkpoint (no visualization)
+resume: build-backend
+	./dist/train --resume --episodes=200 --agents=64 --out=./runs/full
+
+# Start frontend dev server (for development, connects to backend on 8080)
+web-dev:
+	cd web && npm install && npm run dev
+
+# Build frontend
+web-build:
+	cd web && npm install && npm run build
+
+# Lint (requires golangci-lint)
+lint:
+	golangci-lint run ./...
+
+# Format code
+fmt:
+	go fmt ./...
+
+# Download dependencies
+deps:
+	go mod download
+	go mod tidy
+	cd web && npm install
+
+# Run backend with visualization and frontend dev server together (requires two terminals)
+# Terminal 1: make train-viz
+# Terminal 2: make web-dev
+
+# Docker image name
+DOCKER_IMAGE ?= airport-simulator
+DOCKER_TAG ?= latest
+
+# Build Docker image (distroless with pre-built static content)
+docker-build:
+	docker build -t $(DOCKER_IMAGE):$(DOCKER_TAG) .
+
+# Run Docker container with visualization
+docker-run:
+	docker run --rm -it \
+		-p 8080:8080 \
+		-v $(PWD)/runs:/app/runs \
+		$(DOCKER_IMAGE):$(DOCKER_TAG)
+
+# Run Docker container with custom arguments
+# Usage: make docker-run-args ARGS="--episodes=50 --agents=16"
+docker-run-args:
+	docker run --rm -it \
+		-p 8080:8080 \
+		-v $(PWD)/runs:/app/runs \
+		$(DOCKER_IMAGE):$(DOCKER_TAG) \
+		--viz --viz-port=8080 $(ARGS)
+
+help:
+	@echo "Available targets:"
+	@echo "  build           - Build backend and frontend"
+	@echo "  build-backend   - Build Go backend only"
+	@echo "  build-frontend  - Build React frontend for production"
+	@echo "  train           - Run full training (200 episodes)"
+	@echo "  train-quick     - Run quick training (5 episodes)"
+	@echo "  train-viz       - Run training with visualization server"
+	@echo "  train-quick-viz - Run quick training with visualization"
+	@echo "  resume          - Resume training from last checkpoint"
+	@echo "  resume-viz      - Resume training with visualization"
+	@echo "  web-dev         - Start frontend dev server"
+	@echo "  web-build       - Build frontend for production"
+	@echo "  docker-build    - Build distroless Docker image"
+	@echo "  docker-run      - Run Docker container with visualization"
+	@echo "  docker-run-args - Run Docker with custom args (ARGS=\"...\")"
+	@echo "  test            - Run tests"
+	@echo "  clean           - Remove build artifacts"
+	@echo "  deps            - Install all dependencies"
+	@echo "  help            - Show this help"

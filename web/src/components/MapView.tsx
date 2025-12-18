@@ -1,0 +1,296 @@
+import { useMemo, useCallback } from 'react';
+import type { AirportDTO, AgentDTO, NodeDTO } from '../types';
+
+interface MapViewProps {
+  airport: AirportDTO | null;
+  agents: AgentDTO[];
+  selectedAgentId: number | null;
+  onSelectAgent: (id: number | null) => void;
+}
+
+const NODE_COLORS: Record<string, string> = {
+  waypoint: '#6b7280',
+  checkin: '#8b5cf6',
+  security_entry: '#f97316',
+  security_exit: '#f97316',
+  gate: '#06b6d4',
+  plane: '#84cc16',
+  food: '#ef4444',
+  drink: '#3b82f6',
+  wc: '#a855f7',
+  urinal: '#a855f7',
+  bench: '#78716c',
+  social_spot: '#ec4899',
+  calm_spot: '#14b8a6',
+};
+
+const NODE_ICONS: Record<string, string> = {
+  checkin: '🎫',
+  security_entry: '🚪',
+  security_exit: '✓',
+  gate: '🚪',
+  plane: '✈️',
+  food: '🍔',
+  drink: '🥤',
+  wc: '🚻',
+  urinal: '🚹',
+  bench: '💺',
+  social_spot: '💬',
+  calm_spot: '🧘',
+};
+
+const ZONE_COLORS = [
+  { fill: 'rgba(59, 130, 246, 0.2)', stroke: 'rgba(59, 130, 246, 0.6)' }, // landside - blue
+  { fill: 'rgba(34, 197, 94, 0.2)', stroke: 'rgba(34, 197, 94, 0.6)' },   // airside - green
+  { fill: 'rgba(234, 179, 8, 0.2)', stroke: 'rgba(234, 179, 8, 0.6)' },   // tarmac - yellow
+];
+
+export function MapView({ airport, agents, selectedAgentId, onSelectAgent }: MapViewProps) {
+  const { viewBox, scale, width, height } = useMemo(() => {
+    if (!airport || airport.zones.length === 0) {
+      return { viewBox: '0 0 600 200', scale: 1, width: 600, height: 200 };
+    }
+
+    // Calculate bounds from actual node positions for accuracy
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const node of airport.nodes) {
+      if (node.x < minX) minX = node.x;
+      if (node.x > maxX) maxX = node.x;
+      if (node.y < minY) minY = node.y;
+      if (node.y > maxY) maxY = node.y;
+    }
+    
+    // Fallback if no nodes
+    if (!isFinite(minX)) {
+      minX = Math.min(...airport.zones.map(z => z.minX));
+      minY = Math.min(...airport.zones.map(z => z.minY));
+      maxX = Math.max(...airport.zones.map(z => z.maxX));
+      maxY = Math.max(...airport.zones.map(z => z.maxY));
+    }
+    
+    const padding = 15;
+    const w = maxX - minX + padding * 2;
+    const h = maxY - minY + padding * 2;
+    
+    return {
+      viewBox: `${minX - padding} ${minY - padding} ${w} ${h}`,
+      scale: Math.max(w, h) / 500,
+      width: w,
+      height: h,
+    };
+  }, [airport]);
+
+  const getAgentColor = useCallback((agent: AgentDTO) => {
+    if (agent.boarded) return '#22c55e';
+    if (agent.missed) return '#ef4444';
+    if (agent.done) return '#6b7280';
+    switch (agent.stage) {
+      case 'to_checkin': return '#8b5cf6';
+      case 'to_security': return '#f97316';
+      case 'to_gate': return '#06b6d4';
+      case 'to_plane': return '#84cc16';
+      default: return '#3b82f6';
+    }
+  }, []);
+
+  const getNodeRadius = useCallback((node: NodeDTO) => {
+    if (node.type === 'waypoint') return 2 * scale;
+    return 4 * scale;
+  }, [scale]);
+
+  if (!airport) {
+    return (
+      <div className="flex items-center justify-center h-full text-[var(--text-secondary)]">
+        <div className="text-center">
+          <div className="text-3xl mb-2">🛫</div>
+          <p className="text-sm">Waiting for airport data...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // Calculate aspect ratio for proper scaling
+  const aspectRatio = width / height;
+
+  return (
+    <div className="w-full h-full flex items-center justify-center overflow-hidden">
+      <svg
+        viewBox={viewBox}
+        preserveAspectRatio="xMidYMid meet"
+        className="max-w-full max-h-full"
+        style={{
+          aspectRatio: `${width} / ${height}`,
+          width: aspectRatio >= 1 ? '100%' : 'auto',
+          height: aspectRatio < 1 ? '100%' : 'auto',
+        }}
+      >
+      {/* Zone backgrounds - skip invalid bounds */}
+      {airport.zones.map((zone, i) => {
+        const zoneW = zone.maxX - zone.minX;
+        const zoneH = zone.maxY - zone.minY;
+        // Skip zones with invalid dimensions
+        if (zoneW <= 0 || zoneH <= 0 || !isFinite(zone.minX) || !isFinite(zone.minY)) {
+          return null;
+        }
+        return (
+          <rect
+            key={`zone-${zone.id}`}
+            x={zone.minX}
+            y={zone.minY}
+            width={zoneW}
+            height={zoneH}
+            fill={ZONE_COLORS[i]?.fill || 'transparent'}
+            stroke={ZONE_COLORS[i]?.stroke || '#666'}
+            strokeWidth={1}
+            rx={3}
+          />
+        );
+      })}
+
+      {/* Zone labels - skip invalid bounds */}
+      {airport.zones.map((zone) => {
+        const zoneW = zone.maxX - zone.minX;
+        const zoneH = zone.maxY - zone.minY;
+        if (zoneW <= 0 || zoneH <= 0 || !isFinite(zone.minX) || !isFinite(zone.minY)) {
+          return null;
+        }
+        return (
+          <text
+            key={`zone-label-${zone.id}`}
+            x={zone.minX + 5}
+            y={zone.minY + 12}
+            fill="currentColor"
+            fontSize={8 * scale}
+            fontWeight="bold"
+            opacity={0.6}
+          >
+            {zone.name.toUpperCase()}
+          </text>
+        );
+      })}
+
+      {/* Edges - validate node indices */}
+      <g opacity={0.3}>
+        {airport.edges.map((edge, i) => {
+          // Validate node indices before accessing
+          if (edge.from < 0 || edge.from >= airport.nodes.length ||
+              edge.to < 0 || edge.to >= airport.nodes.length) {
+            return null;
+          }
+          const from = airport.nodes[edge.from];
+          const to = airport.nodes[edge.to];
+          if (!from || !to) return null;
+          
+          return (
+            <line
+              key={`edge-${i}`}
+              x1={from.x}
+              y1={from.y}
+              x2={to.x}
+              y2={to.y}
+              stroke={edge.oneWay ? '#f97316' : '#6b7280'}
+              strokeWidth={edge.oneWay ? 1 : 0.5}
+              strokeDasharray={edge.oneWay ? '3 1' : undefined}
+            />
+          );
+        })}
+      </g>
+
+      {/* Nodes */}
+      {airport.nodes.map((node) => {
+        const isWaypoint = node.type === 'waypoint';
+        const color = NODE_COLORS[node.type] || '#6b7280';
+        const icon = NODE_ICONS[node.type];
+        
+        return (
+          <g key={`node-${node.id}`}>
+            <circle
+              cx={node.x}
+              cy={node.y}
+              r={getNodeRadius(node)}
+              fill={color}
+              opacity={isWaypoint ? 0.3 : 0.8}
+              className="node-marker"
+            />
+            {icon && !isWaypoint && (
+              <text
+                x={node.x}
+                y={node.y + 1}
+                textAnchor="middle"
+                dominantBaseline="middle"
+                fontSize={5 * scale}
+              >
+                {icon}
+              </text>
+            )}
+          </g>
+        );
+      })}
+
+      {/* Agents */}
+      {agents.map((agent) => {
+        const isSelected = agent.id === selectedAgentId;
+        const color = getAgentColor(agent);
+        const isWalking = agent.walking?.active;
+        
+        // Validate walking path node indices
+        const fromNode = isWalking && agent.walking.fromNode >= 0 && agent.walking.fromNode < airport.nodes.length
+          ? airport.nodes[agent.walking.fromNode]
+          : null;
+        const toNode = isWalking && agent.walking.toNode >= 0 && agent.walking.toNode < airport.nodes.length
+          ? airport.nodes[agent.walking.toNode]
+          : null;
+        
+        return (
+          <g
+            key={`agent-${agent.id}`}
+            onClick={() => onSelectAgent(isSelected ? null : agent.id)}
+            style={{ cursor: 'pointer' }}
+          >
+            {/* Walking path indicator */}
+            {isWalking && !agent.done && fromNode && toNode && (
+              <line
+                x1={fromNode.x}
+                y1={fromNode.y}
+                x2={toNode.x}
+                y2={toNode.y}
+                stroke={color}
+                strokeWidth={0.5}
+                strokeDasharray="2 2"
+                opacity={0.4}
+              />
+            )}
+            <circle
+              cx={agent.posX}
+              cy={agent.posY}
+              r={isSelected ? 5 * scale : 3 * scale}
+              fill={color}
+              stroke={isSelected ? '#fff' : 'transparent'}
+              strokeWidth={isSelected ? 1.5 : 0}
+              className="agent-dot"
+              opacity={agent.done ? 0.4 : 1}
+              style={{
+                transition: 'cx 50ms linear, cy 50ms linear',
+              }}
+            />
+            {isSelected && (
+              <circle
+                cx={agent.posX}
+                cy={agent.posY}
+                r={8 * scale}
+                fill="transparent"
+                stroke={color}
+                strokeWidth={0.5}
+                opacity={0.5}
+                style={{
+                  transition: 'cx 50ms linear, cy 50ms linear',
+                }}
+              />
+            )}
+          </g>
+        );
+      })}
+      </svg>
+    </div>
+  );
+}
