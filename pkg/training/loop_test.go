@@ -8,6 +8,7 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/config"
 	"github.com/danielealbano/airport-simulator/pkg/env"
 	"github.com/danielealbano/airport-simulator/pkg/nn"
+	"github.com/danielealbano/airport-simulator/pkg/server"
 )
 
 func TestNewTrainer(t *testing.T) {
@@ -243,25 +244,30 @@ func TestSetVisualization(t *testing.T) {
 	}
 }
 
-func TestGetEffectiveDt(t *testing.T) {
+func TestGetTicksPerFrame(t *testing.T) {
 	tests := []struct {
 		name      string
 		speedMult *float64
-		dt        float32
-		want      float32
+		hasViz    bool
+		want      int
 	}{
-		{"nil speedMult", nil, 5.0, 5.0},
-		{"speedMult 1.0", ptr(1.0), 5.0, 5.0},
-		{"speedMult 2.0", ptr(2.0), 5.0, 10.0},
-		{"speedMult 0.5", ptr(0.5), 5.0, 2.5},
+		{"nil speedMult", nil, false, 1},
+		{"no viz server", ptr(10.0), false, 1},
+		{"speedMult 1.0 with viz", ptr(1.0), true, 1},
+		{"speedMult 10.0 with viz", ptr(10.0), true, 10},
+		{"speedMult 50.0 with viz", ptr(50.0), true, 50},
+		{"speedMult 0.5 with viz", ptr(0.5), true, 1}, // Clamp to minimum 1
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			trainer := &Trainer{SpeedMult: tt.speedMult}
-			got := trainer.getEffectiveDt(tt.dt)
+			if tt.hasViz {
+				trainer.VizServer = &server.Server{} // Dummy server
+			}
+			got := trainer.getTicksPerFrame()
 			if got != tt.want {
-				t.Errorf("getEffectiveDt(%.2f) = %.2f, want %.2f", tt.dt, got, tt.want)
+				t.Errorf("getTicksPerFrame() = %d, want %d", got, tt.want)
 			}
 		})
 	}

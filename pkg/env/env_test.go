@@ -325,17 +325,21 @@ func TestObserve(t *testing.T) {
 }
 
 func TestObsSize(t *testing.T) {
-	expected := EntCount * EntDim
+	// ObsSize = SelfDim (24) + ActionCount (14) * ActionDim (12) = 192
+	expected := SelfDim + agent.ActionCount*ActionDim
 	if ObsSize != expected {
 		t.Errorf("ObsSize should be %d, got %d", expected, ObsSize)
 	}
 
-	// Verify dimensions match plan (14 actions + smoke)
-	if EntCount != 15 {
-		t.Errorf("EntCount should be 15 (1 self + 14 actions), got %d", EntCount)
+	// Verify dimensions
+	if SelfDim != 24 {
+		t.Errorf("SelfDim should be 24, got %d", SelfDim)
 	}
-	if EntDim != 24 {
-		t.Errorf("EntDim should be 24, got %d", EntDim)
+	if ActionDim != 12 {
+		t.Errorf("ActionDim should be 12, got %d", ActionDim)
+	}
+	if ObsSize != 192 {
+		t.Errorf("ObsSize should be 192, got %d", ObsSize)
 	}
 }
 

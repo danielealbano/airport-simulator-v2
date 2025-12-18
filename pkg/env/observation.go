@@ -10,17 +10,17 @@ import (
 
 // Observation dimensions
 const (
-	EntCount = 1 + agent.ActionCount // Self + action candidates
-	EntDim   = 24                    // Dimensions per entity
-	ObsSize  = EntCount * EntDim     // Total observation size
+	SelfDim   = 24                                    // Dimensions for self entity
+	ActionDim = 12                                    // Dimensions per action entity (no padding)
+	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 24 + 14*12 = 192
 )
 
 // Observation normalization constants
 const (
-	WalkingSpeedMps      = 1.6   // Average walking speed in meters per second
-	MaxQueueLenNorm      = 10.0  // Maximum queue length for normalization
-	MaxQueueWaitSec      = 300.0 // Maximum queue wait time (5 minutes) for normalization
-	MaxServiceTimeSec    = 180.0 // Maximum service time (3 minutes) for normalization
+	WalkingSpeedMps       = 1.6     // Average walking speed in meters per second
+	MaxQueueLenNorm       = 10.0    // Maximum queue length for normalization
+	MaxQueueWaitSec       = 300.0   // Maximum queue wait time (5 minutes) for normalization
+	MaxServiceTimeSec     = 180.0   // Maximum service time (3 minutes) for normalization
 	UrgentDepartureWindow = 10 * 60 // 10 minutes before departure = urgent
 )
 
@@ -28,9 +28,17 @@ const (
 func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	obs := make([]float32, ObsSize)
 
-	writeEnt := func(ent int, vals []float32) {
-		base := ent * EntDim
-		for i := 0; i < EntDim && i < len(vals); i++ {
+	// Write self entity (24 dims at start)
+	writeSelf := func(vals []float32) {
+		for i := 0; i < SelfDim && i < len(vals); i++ {
+			obs[i] = vals[i]
+		}
+	}
+
+	// Write action entity (12 dims each, starting after self)
+	writeAction := func(actIdx int, vals []float32) {
+		base := SelfDim + actIdx*ActionDim
+		for i := 0; i < ActionDim && i < len(vals); i++ {
 			obs[base+i] = vals[i]
 		}
 	}
@@ -98,7 +106,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		queueWaited = util.Clamp01(e.QueueWaitedSec(a) / MaxQueueWaitSec)
 	}
 
-	writeEnt(0, []float32{
+	writeSelf([]float32{
 		// Needs (7)
 		a.Needs.Hunger,
 		a.Needs.Thirst,
@@ -127,6 +135,8 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		inQueue,
 		queuePos,
 		queueWaited,
+		// Padding to 24
+		0,
 	})
 
 	// Action candidate entities (entities 1..ActionCount)
@@ -190,7 +200,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 			}
 		}
 
-		writeEnt(1+actIdx, []float32{
+		writeAction(actIdx, []float32{
 			distNorm,
 			occNorm,
 			avail,
@@ -204,8 +214,6 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 			// Food-specific (2)
 			foodPrefScore,
 			foodCuisineNorm,
-			// Padding (12)
-			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 		})
 	}
 

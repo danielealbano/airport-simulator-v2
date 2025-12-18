@@ -110,3 +110,14 @@ func FinalStatePenalty(a *agent.Agent, cfg config.RewardCfg) float32 {
 
 	return penalty
 }
+
+// SatisfactionBonus calculates positive reward for satisfying a need.
+// Takes needBefore (the need level before the action) and returns bonus.
+// Higher needs = bigger reward for satisfying them.
+func SatisfactionBonus(act agent.Action, needBefore float32, cfg config.RewardCfg) float32 {
+	if !act.IsNeedSatisfying() {
+		return 0
+	}
+	// Bonus scales with how high the need was (more reward for urgent satisfaction)
+	return cfg.SatisfactionBonusPerUnit * needBefore
+}

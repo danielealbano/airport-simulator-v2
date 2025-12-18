@@ -159,6 +159,41 @@ func (a Action) PanicPenalty() float32 {
 	}
 }
 
+// IsNeedSatisfying returns true if this action satisfies a need.
+func (a Action) IsNeedSatisfying() bool {
+	switch a {
+	case ActFood, ActDrink, ActPee, ActPoo, ActPeeOnGround, ActPooOnGround,
+		ActBench, ActSocial, ActCalm, ActSmoke, ActSleepOnGround, ActTalkToPassenger:
+		return true
+	default:
+		return false
+	}
+}
+
+// TargetNeedIndex returns the need index this action satisfies, or NeedIdxNone.
+func (a Action) TargetNeedIndex() int {
+	switch a {
+	case ActFood:
+		return NeedIdxHunger
+	case ActDrink:
+		return NeedIdxThirst
+	case ActPee, ActPeeOnGround:
+		return NeedIdxPee
+	case ActPoo, ActPooOnGround:
+		return NeedIdxPoo
+	case ActBench, ActSleepOnGround:
+		return NeedIdxTired
+	case ActSocial, ActTalkToPassenger:
+		return NeedIdxSocial
+	case ActCalm:
+		return NeedIdxPanic
+	case ActSmoke:
+		return NeedIdxSmoke
+	default:
+		return NeedIdxNone
+	}
+}
+
 // NeedIndex constants for indexing into blocked needs.
 const (
 	NeedIdxHunger = iota

@@ -31,6 +31,10 @@ type RewardCfg struct {
 	FinalNeedPenaltyPerUnit float32
 	FinalNeedThreshold      float32
 
+	// Satisfaction bonus for completing need-satisfying actions
+	// Bonus = SatisfactionBonusPerUnit * needValueBefore (higher need = bigger reward for satisfying)
+	SatisfactionBonusPerUnit float32
+
 	// Starting score compensation for longer wait times
 	// Formula: StartingScoreBase * pow(waitHours, StartingScoreExponent)
 	StartingScoreBase     float32
@@ -64,6 +68,9 @@ func DefaultRewardCfg() RewardCfg {
 		// Final state penalty: -2.0 per need above 50% when boarding
 		FinalNeedPenaltyPerUnit: -2.0,
 		FinalNeedThreshold:      0.5,
+
+		// Satisfaction bonus: reward for satisfying needs (scales with need level)
+		SatisfactionBonusPerUnit: 3.0,
 
 		StartingScoreBase:     4.0,
 		StartingScoreExponent: 1.0,

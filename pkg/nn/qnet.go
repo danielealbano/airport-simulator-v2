@@ -16,14 +16,14 @@ type QNet struct {
 	Net *nn.Network
 }
 
-// NewQNet creates a new Q-network with expanded architecture.
+// NewQNet creates a new Q-network.
 // Architecture: Dense -> Dense -> Dense -> Dense
-// Input: 14 entities × 24 dims = 336 floats
-// Output: 13 Q-values (one per action)
+// Input: 24 (self) + 14 actions × 12 dims = 192 floats
+// Output: 14 Q-values (one per action)
 func NewQNet(seed int64) *QNet {
 	rand.Seed(seed)
 
-	obsSize := env.ObsSize
+	obsSize := env.ObsSize // 192
 	actionCount := agent.ActionCount
 
 	net := nn.NewNetwork(obsSize, 1, 1, 4)
@@ -36,10 +36,10 @@ func NewQNet(seed int64) *QNet {
 	net.SetLayer(0, 0, 1, nn.InitDenseLayer(256, 256, nn.ActivationLeakyReLU))
 
 	// Layer 2: Dense hidden
-	net.SetLayer(0, 0, 2, nn.InitDenseLayer(256, 192, nn.ActivationLeakyReLU))
+	net.SetLayer(0, 0, 2, nn.InitDenseLayer(256, 128, nn.ActivationLeakyReLU))
 
 	// Layer 3: Output Q-values
-	net.SetLayer(0, 0, 3, nn.InitDenseLayer(192, actionCount, nn.ActivationScaledReLU))
+	net.SetLayer(0, 0, 3, nn.InitDenseLayer(128, actionCount, nn.ActivationScaledReLU))
 
 	return &QNet{Net: net}
 }

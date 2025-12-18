@@ -144,28 +144,40 @@ func (t *Trainer) runSimulationLoop(
 		// Handle pause
 		t.handlePause(&lastTickTime)
 
-		// Real-time pacing for visualization
-		t.handleVizPacing(&lastTickTime)
+		// Run multiple ticks based on speed multiplier (for faster training with viz)
+		ticksPerFrame := t.getTicksPerFrame()
+		for tick := 0; tick < ticksPerFrame; tick++ {
+			// Tick environment with consistent dt
+			simEnv.Tick(dt, t.NeedsCfg)
 
-		// Tick environment
-		effectiveDt := t.getEffectiveDt(dt)
-		simEnv.Tick(effectiveDt, t.NeedsCfg)
+			// Process all agents
+			for i := range simEnv.Agents {
+				a := &simEnv.Agents[i]
+				if a.Done {
+					continue
+				}
 
-		// Process all agents
-		for i := range simEnv.Agents {
-			a := &simEnv.Agents[i]
-			if a.Done {
-				continue
+				ret, decisions := t.processAgent(a, simEnv, ap, phase, eps, dt)
+				epReturn += ret
+				epDecisions += decisions
 			}
 
-			ret, decisions := t.processAgent(a, simEnv, ap, phase, eps, dt)
-			epReturn += ret
-			epDecisions += decisions
+			if simEnv.AllDone() || simEnv.NowSec >= maxT {
+				break
+			}
+
+			// Training step
+			if loss, trained := t.maybeTrainStep(); trained {
+				episodeLosses = append(episodeLosses, loss)
+			}
 		}
 
 		if simEnv.AllDone() {
 			break
 		}
+
+		// Real-time pacing for visualization (only delay between frames, not between ticks)
+		t.handleVizPacing(&lastTickTime)
 
 		// Broadcast state
 		if t.VizServer != nil && time.Since(lastVizUpdate) >= vizUpdateInterval {
@@ -177,11 +189,6 @@ func (t *Trainer) runSimulationLoop(
 			)
 			t.VizServer.GetHub().BroadcastState(state)
 			lastVizUpdate = time.Now()
-		}
-
-		// Training step
-		if loss, trained := t.maybeTrainStep(); trained {
-			episodeLosses = append(episodeLosses, loss)
 		}
 	}
 
@@ -240,7 +247,22 @@ func (t *Trainer) handleTaskCompletion(
 ) float32 {
 	ret := float32(0)
 
+	// Capture need value BEFORE task completion for satisfaction bonus
+	needBefore := getNeedValueForAction(a, a.Task.Action)
+	completedAction := a.Task.Action
+
 	stageBonus := simEnv.FinishTask(a, t.NeedsCfg)
+
+	// Apply satisfaction bonus for need-satisfying actions (in full phase only)
+	if phase == agent.PhaseFull && completedAction.IsNeedSatisfying() {
+		satBonus := env.SatisfactionBonus(completedAction, needBefore, t.RewardCfg)
+		ret += satBonus
+		a.Score += satBonus
+		if a.HasPending {
+			a.PendingR += satBonus
+		}
+	}
+
 	if stageBonus > 0 {
 		bonus := env.StageBonus(a.Stage, phase, t.RewardCfg)
 		ret += bonus
@@ -267,6 +289,30 @@ func (t *Trainer) handleTaskCompletion(
 	}
 
 	return ret
+}
+
+// getNeedValueForAction returns the current need value that the action will satisfy.
+func getNeedValueForAction(a *agent.Agent, act agent.Action) float32 {
+	switch act.TargetNeedIndex() {
+	case agent.NeedIdxHunger:
+		return a.Needs.Hunger
+	case agent.NeedIdxThirst:
+		return a.Needs.Thirst
+	case agent.NeedIdxPee:
+		return a.Needs.Pee
+	case agent.NeedIdxPoo:
+		return a.Needs.Poo
+	case agent.NeedIdxTired:
+		return a.Needs.Tired
+	case agent.NeedIdxSocial:
+		return a.Needs.Social
+	case agent.NeedIdxPanic:
+		return a.Needs.Panic
+	case agent.NeedIdxSmoke:
+		return a.Needs.Smoke
+	default:
+		return 0
+	}
 }
 
 // handleQueueDecision handles periodic queue abandonment decisions.
@@ -476,12 +522,17 @@ func (t *Trainer) handleVizPacing(lastTickTime *time.Time) {
 	*lastTickTime = time.Now()
 }
 
-// getEffectiveDt returns dt adjusted for speed multiplier.
-func (t *Trainer) getEffectiveDt(dt float32) float32 {
-	if t.SpeedMult == nil {
-		return dt
+// getTicksPerFrame returns how many simulation ticks to run per visualization frame.
+// When no viz, returns 1. With viz, uses speed multiplier.
+func (t *Trainer) getTicksPerFrame() int {
+	if t.SpeedMult == nil || t.VizServer == nil {
+		return 1
 	}
-	return dt * float32(*t.SpeedMult)
+	ticks := int(*t.SpeedMult)
+	if ticks < 1 {
+		ticks = 1
+	}
+	return ticks
 }
 
 // saveCheckpoint saves model and metadata.
