@@ -3,6 +3,8 @@ package airport
 import (
 	"math"
 	"math/rand"
+
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // isCriticalType returns true if the node type is a critical infrastructure type.
@@ -100,8 +102,8 @@ func placeGateWithRetry(placer *placementHelper, x, y, minX, maxX, minY, maxY fl
 
 	// Try small adjustments within bounds
 	for attempt := 0; attempt < maxAttempts; attempt++ {
-		testX := clamp32(x+(rng.Float32()-0.5)*20, minX, maxX)
-		testY := clamp32(y+(rng.Float32()-0.5)*10, minY, maxY)
+		testX := util.Clamp32(x+(rng.Float32()-0.5)*20, minX, maxX)
+		testY := util.Clamp32(y+(rng.Float32()-0.5)*10, minY, maxY)
 		if placer.isValidPosition(testX, testY, NodeGate) {
 			return testX, testY, true
 		}

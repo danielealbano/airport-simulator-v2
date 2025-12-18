@@ -7,6 +7,7 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
 	"github.com/danielealbano/airport-simulator/pkg/config"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // BoardingWindowSec is the time before departure when boarding opens (30 minutes).
@@ -161,36 +162,36 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 	}
 
 	if blockedNeed != agent.NeedIdxHunger {
-		a.Needs.Hunger = clamp01(a.Needs.Hunger + cfg.HungerRatePerSec*dt)
+		a.Needs.Hunger = util.Clamp01(a.Needs.Hunger + cfg.HungerRatePerSec*dt)
 	}
 	if blockedNeed != agent.NeedIdxThirst {
-		a.Needs.Thirst = clamp01(a.Needs.Thirst + cfg.ThirstRatePerSec*dt)
+		a.Needs.Thirst = util.Clamp01(a.Needs.Thirst + cfg.ThirstRatePerSec*dt)
 	}
 	if blockedNeed != agent.NeedIdxPee {
 		peeAgeMod := a.AgeModifierPee()
-		a.Needs.Pee = clamp01(a.Needs.Pee + cfg.PeeRatePerSec*dt*peeAgeMod)
+		a.Needs.Pee = util.Clamp01(a.Needs.Pee + cfg.PeeRatePerSec*dt*peeAgeMod)
 	}
 	if blockedNeed != agent.NeedIdxPoo {
-		a.Needs.Poo = clamp01(a.Needs.Poo + cfg.PooRatePerSec*dt)
+		a.Needs.Poo = util.Clamp01(a.Needs.Poo + cfg.PooRatePerSec*dt)
 	}
 	if blockedNeed != agent.NeedIdxTired {
 		tiredAgeMod := a.AgeModifierTired()
-		a.Needs.Tired = clamp01(a.Needs.Tired + cfg.TiredRatePerSec*dt*tiredMod*tiredAgeMod)
+		a.Needs.Tired = util.Clamp01(a.Needs.Tired + cfg.TiredRatePerSec*dt*tiredMod*tiredAgeMod)
 	}
 	if blockedNeed != agent.NeedIdxSocial {
-		a.Needs.Social = clamp01(a.Needs.Social + cfg.SocialRatePerSec*dt*socialMod)
+		a.Needs.Social = util.Clamp01(a.Needs.Social + cfg.SocialRatePerSec*dt*socialMod)
 	}
 
 	if blockedNeed != agent.NeedIdxSmoke && a.Profile.SmokerLevel > 0 {
-		a.Needs.Smoke = clamp01(a.Needs.Smoke + cfg.SmokeRatePerSec*dt*a.Profile.SmokerLevel)
+		a.Needs.Smoke = util.Clamp01(a.Needs.Smoke + cfg.SmokeRatePerSec*dt*a.Profile.SmokerLevel)
 	}
 
 	if blockedNeed != agent.NeedIdxPanic {
 		localOcc := float32(e.Queues.Occupancy(a.PosNode))
-		crowdPanic := cfg.PanicRatePerSec * dt * clamp01(localOcc/10.0)
+		crowdPanic := cfg.PanicRatePerSec * dt * util.Clamp01(localOcc/10.0)
 
 		timeLeft := (a.DepartAtSec - e.NowSec) / a.DepartAtSec
-		timePanic := cfg.PanicRatePerSec * dt * (1 - clamp01(timeLeft)) * 0.5
+		timePanic := cfg.PanicRatePerSec * dt * (1 - util.Clamp01(timeLeft)) * 0.5
 
 		// Critical needs cascade into panic
 		const critThreshold = float32(0.85)
@@ -212,7 +213,7 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 		}
 
 		totalPanic := (crowdPanic + timePanic + panicFromNeeds*dt) * panicMod
-		a.Needs.Panic = clamp01(a.Needs.Panic + totalPanic)
+		a.Needs.Panic = util.Clamp01(a.Needs.Panic + totalPanic)
 	}
 }
 

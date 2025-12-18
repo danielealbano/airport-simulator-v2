@@ -2,6 +2,8 @@ package airport
 
 import (
 	"math/rand"
+
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // GenerateCfg holds configuration for airport generation.
@@ -181,7 +183,7 @@ func Generate(cfg GenerateCfg) *Airport {
 	for i := 0; i < cfg.Entrances; i++ {
 		x := cfg.ZOutW + entranceMargin
 		yBase := (float32(i)+0.5)/float32(cfg.Entrances)*cfg.Z0H + (r.Float32()-0.5)*10
-		y := clamp32(yBase, entranceMargin, cfg.Z0H-entranceMargin)
+		y := util.Clamp32(yBase, entranceMargin, cfg.Z0H-entranceMargin)
 		// Try to find valid Y with small adjustments if needed
 		found := false
 		for attempt := 0; attempt < maxPlacementAttempts; attempt++ {
@@ -189,7 +191,7 @@ func Generate(cfg GenerateCfg) *Airport {
 				found = true
 				break
 			}
-			y = clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, entranceMargin, cfg.Z0H-entranceMargin)
+			y = util.Clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, entranceMargin, cfg.Z0H-entranceMargin)
 		}
 		if found {
 			id := addNode(ZoneLandside, NodeEntrance, x, y)
@@ -207,7 +209,7 @@ func Generate(cfg GenerateCfg) *Airport {
 		// Security entries at right edge of landside
 		x0 := cfg.ZOutW + cfg.Z0W - securityBuffer
 		yBase := (float32(i)+0.5)/float32(cfg.Securities)*cfg.Z0H + (r.Float32()-0.5)*10
-		y0 := clamp32(yBase, margin, cfg.Z0H-margin)
+		y0 := util.Clamp32(yBase, margin, cfg.Z0H-margin)
 		// Try to find valid Y with small adjustments
 		foundEntry := false
 		for attempt := 0; attempt < maxPlacementAttempts; attempt++ {
@@ -215,7 +217,7 @@ func Generate(cfg GenerateCfg) *Airport {
 				foundEntry = true
 				break
 			}
-			y0 = clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, margin, cfg.Z0H-margin)
+			y0 = util.Clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, margin, cfg.Z0H-margin)
 		}
 		if !foundEntry {
 			continue
@@ -238,7 +240,7 @@ func Generate(cfg GenerateCfg) *Airport {
 				foundExit = true
 				break
 			}
-			y1 = clamp32(y0+(r.Float32()-0.5)*cfg.MinNodeDist, margin, cfg.Z1H-margin)
+			y1 = util.Clamp32(y0+(r.Float32()-0.5)*cfg.MinNodeDist, margin, cfg.Z1H-margin)
 		}
 		if !foundExit {
 			continue
@@ -253,7 +255,7 @@ func Generate(cfg GenerateCfg) *Airport {
 	for i := 0; i < cfg.Checkins; i++ {
 		xBase := cfg.ZOutW + checkinMargin + r.Float32()*cfg.Z0W*0.25 // Near entrance
 		yBase := (float32(i)+0.5)/float32(cfg.Checkins)*cfg.Z0H + (r.Float32()-0.5)*10
-		x, y := xBase, clamp32(yBase, checkinMargin, cfg.Z0H-checkinMargin)
+		x, y := xBase, util.Clamp32(yBase, checkinMargin, cfg.Z0H-checkinMargin)
 		// Try to find valid position with small adjustments
 		found := false
 		for attempt := 0; attempt < maxPlacementAttempts; attempt++ {
@@ -262,7 +264,7 @@ func Generate(cfg GenerateCfg) *Airport {
 				break
 			}
 			x = cfg.ZOutW + checkinMargin + r.Float32()*cfg.Z0W*0.25
-			y = clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, checkinMargin, cfg.Z0H-checkinMargin)
+			y = util.Clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, checkinMargin, cfg.Z0H-checkinMargin)
 		}
 		if found {
 			id := addNode(ZoneLandside, NodeCheckin, x, y)
@@ -448,7 +450,7 @@ func Generate(cfg GenerateCfg) *Airport {
 	// Apply orientation transforms for training variation
 	if cfg.FlipHorizontal || cfg.FlipVertical || cfg.SwapXY {
 		totalW := cfg.ZOutW + cfg.Z0W + cfg.Z1W
-		totalH := maxf(cfg.ZOutH, maxf(cfg.Z0H, cfg.Z1H))
+		totalH := util.Maxf(cfg.ZOutH, util.Maxf(cfg.Z0H, cfg.Z1H))
 
 		for i := range airport.Nodes {
 			n := &airport.Nodes[i]
@@ -469,25 +471,5 @@ func Generate(cfg GenerateCfg) *Airport {
 	airport.Dist = AllPairsDijkstra(airport)
 
 	return airport
-}
-
-
-// clamp32 clamps a value between min and max.
-func clamp32(x, minV, maxV float32) float32 {
-	if x < minV {
-		return minV
-	}
-	if x > maxV {
-		return maxV
-	}
-	return x
-}
-
-// maxf returns the larger of two float32 values.
-func maxf(a, b float32) float32 {
-	if a > b {
-		return a
-	}
-	return b
 }
 

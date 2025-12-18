@@ -5,13 +5,23 @@ import (
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // Observation dimensions
 const (
 	EntCount = 1 + agent.ActionCount // Self + action candidates
 	EntDim   = 24                    // Dimensions per entity
-	ObsSize  = EntCount * EntDim    // Total observation size
+	ObsSize  = EntCount * EntDim     // Total observation size
+)
+
+// Observation normalization constants
+const (
+	WalkingSpeedMps      = 1.6   // Average walking speed in meters per second
+	MaxQueueLenNorm      = 10.0  // Maximum queue length for normalization
+	MaxQueueWaitSec      = 300.0 // Maximum queue wait time (5 minutes) for normalization
+	MaxServiceTimeSec    = 180.0 // Maximum service time (3 minutes) for normalization
+	UrgentDepartureWindow = 10 * 60 // 10 minutes before departure = urgent
 )
 
 // Observe generates the observation vector for an agent.
@@ -26,7 +36,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	}
 
 	// Self entity (entity 0)
-	timeLeft := clamp01((a.DepartAtSec - e.NowSec) / a.DepartAtSec)
+	timeLeft := util.Clamp01((a.DepartAtSec - e.NowSec) / a.DepartAtSec)
 	stageNorm := float32(a.Stage) / float32(agent.StageDone)
 
 	// Zone one-hot (3 zones: outside=-1, landside=0, airside=1)
@@ -41,7 +51,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	}
 
 	// Local occupancy
-	localOcc := clamp01(float32(e.Queues.Occupancy(a.PosNode)) / 10.0)
+	localOcc := util.Clamp01(float32(e.Queues.Occupancy(a.PosNode)) / MaxQueueLenNorm)
 
 	// Weather comfort
 	weatherComfort := e.Weather.ComfortScore()
@@ -64,17 +74,16 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	}
 
 	// Time buffer: estimated time to gate vs time remaining
-	// Walking speed is ~1.6 m/s
 	distToGate := e.Airport.Distance(a.PosNode, a.GateNode)
 	if math.IsInf(float64(distToGate), 1) {
 		distToGate = e.MaxDist
 	}
-	etaToGate := distToGate / 1.6 // seconds to reach gate
+	etaToGate := distToGate / WalkingSpeedMps
 	timeRemaining := a.DepartAtSec - e.NowSec
 	timeBuffer := timeRemaining - etaToGate
 	// Normalize: positive = have buffer, negative = cutting it close
 	// Scale to 30-min boarding window
-	bufferNorm := clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
+	bufferNorm := util.Clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
 
 	// Queue state for abandonment decisions
 	inQueue := float32(0)
@@ -84,9 +93,9 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		inQueue = 1
 		pos := e.QueuePosition(a)
 		if pos >= 0 {
-			queuePos = clamp01(float32(pos) / 10.0) // Normalize position (0-10 people)
+			queuePos = util.Clamp01(float32(pos) / MaxQueueLenNorm)
 		}
-		queueWaited = clamp01(e.QueueWaitedSec(a) / 300.0) // Normalize wait time (0-5 min)
+		queueWaited = util.Clamp01(e.QueueWaitedSec(a) / MaxQueueWaitSec)
 	}
 
 	writeEnt(0, []float32{
@@ -130,12 +139,12 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		if math.IsInf(float64(d), 1) {
 			d = e.MaxDist
 		}
-		distNorm := clamp01(d / e.MaxDist)
+		distNorm := util.Clamp01(d / e.MaxDist)
 
 		// Occupancy at target
 		occNorm := float32(0)
 		if target >= 0 {
-			occNorm = clamp01(float32(e.Queues.Occupancy(target)) / 10.0)
+			occNorm = util.Clamp01(float32(e.Queues.Occupancy(target)) / MaxQueueLenNorm)
 		}
 
 		// Availability
@@ -150,7 +159,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		// Stage relevance
 		stageRel := float32(1)
 		if act != agent.ActProgress {
-			if (a.DepartAtSec - e.NowSec) < 10*60 { // Within 10 min
+			if (a.DepartAtSec - e.NowSec) < UrgentDepartureWindow {
 				stageRel = 0.2
 			}
 		}
@@ -168,7 +177,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		}
 
 		// Service time normalized
-		svcNorm := clamp01(act.ServiceTimeSec() / 180.0)
+		svcNorm := util.Clamp01(act.ServiceTimeSec() / MaxServiceTimeSec)
 
 		// Food-specific features (only relevant for ActFood)
 		foodPrefScore := float32(0)
@@ -221,7 +230,7 @@ func (e *Env) urgencyForAction(a *agent.Agent, act agent.Action) float32 {
 		return a.Needs.Panic
 	case agent.ActProgress:
 		// Urgency increases as time runs out
-		return 1 - clamp01((a.DepartAtSec-e.NowSec)/a.DepartAtSec)
+		return 1 - util.Clamp01((a.DepartAtSec-e.NowSec)/a.DepartAtSec)
 	default:
 		return 0
 	}

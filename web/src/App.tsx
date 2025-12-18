@@ -148,12 +148,12 @@ function App() {
         </div>
       </header>
 
-      {/* Main content - split vertically 50/50 */}
+      {/* Main content - split vertically 1/3 top, 2/3 bottom */}
       <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-        {/* Top section: 3 columns (50% height) */}
-        <div className="h-1/2 flex overflow-hidden min-h-0">
+        {/* Top section: 3 columns (1/3 height) */}
+        <div className="h-1/3 flex overflow-hidden min-h-0">
           {/* Left: General Info */}
-          <aside className="w-56 p-3 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
+          <aside className="w-80 p-3 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
             <InfoPanel state={state} />
           </aside>
 
@@ -188,7 +188,7 @@ function App() {
           </main>
 
           {/* Right: Agent Details */}
-          <aside className="w-72 p-3 border-l border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
+          <aside className="w-96 p-3 border-l border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
             <AgentPanel
               agent={selectedAgent}
               nodes={airport?.nodes ?? []}
@@ -197,8 +197,8 @@ function App() {
           </aside>
         </div>
 
-        {/* Bottom section: Map (50% height) */}
-        <div className="h-1/2 min-h-0 border-t border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] p-3 overflow-hidden">
+        {/* Bottom section: Map (2/3 height) */}
+        <div className="h-2/3 min-h-0 border-t border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] p-3 overflow-hidden">
           <div className="w-full h-full bg-[var(--bg-primary)] rounded overflow-hidden">
             <MapView
               airport={airport}

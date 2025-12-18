@@ -78,3 +78,35 @@ func StageBonus(newStage agent.Stage, phase agent.CurriculumPhase, cfg config.Re
 	}
 	return 0
 }
+
+// FinalStatePenalty calculates penalty for boarding with high needs.
+// Returns negative value (penalty) for each need above threshold.
+func FinalStatePenalty(a *agent.Agent, cfg config.RewardCfg) float32 {
+	penalty := float32(0)
+	threshold := cfg.FinalNeedThreshold
+	perUnit := cfg.FinalNeedPenaltyPerUnit
+
+	if a.Needs.Hunger > threshold {
+		penalty += perUnit * (a.Needs.Hunger - threshold)
+	}
+	if a.Needs.Thirst > threshold {
+		penalty += perUnit * (a.Needs.Thirst - threshold)
+	}
+	if a.Needs.Pee > threshold {
+		penalty += perUnit * (a.Needs.Pee - threshold)
+	}
+	if a.Needs.Poo > threshold {
+		penalty += perUnit * (a.Needs.Poo - threshold)
+	}
+	if a.Needs.Tired > threshold {
+		penalty += perUnit * (a.Needs.Tired - threshold)
+	}
+	if a.Needs.Social > threshold {
+		penalty += perUnit * (a.Needs.Social - threshold)
+	}
+	if a.Needs.Panic > threshold {
+		penalty += perUnit * (a.Needs.Panic - threshold)
+	}
+
+	return penalty
+}

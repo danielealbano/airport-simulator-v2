@@ -5,6 +5,7 @@ import (
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // collectDropNodes gathers all drop node types from the outside zone.
@@ -19,16 +20,16 @@ func collectDropNodes(ap *airport.Airport) []int {
 func randomNeeds(r *rand.Rand, smokerLevel float32) agent.Needs {
 	smoke := float32(0)
 	if smokerLevel > 0 {
-		smoke = clamp01(r.Float32() * 0.3 * smokerLevel)
+		smoke = util.Clamp01(r.Float32() * 0.3 * smokerLevel)
 	}
 	return agent.Needs{
-		Hunger: clamp01(r.Float32() * 0.5),
-		Thirst: clamp01(r.Float32() * 0.5),
-		Pee:    clamp01(r.Float32() * 0.4),
-		Poo:    clamp01(r.Float32() * 0.3),
-		Tired:  clamp01(r.Float32() * 0.4),
-		Social: clamp01(r.Float32() * 0.4),
-		Panic:  clamp01(r.Float32() * 0.2),
+		Hunger: util.Clamp01(r.Float32() * 0.5),
+		Thirst: util.Clamp01(r.Float32() * 0.5),
+		Pee:    util.Clamp01(r.Float32() * 0.4),
+		Poo:    util.Clamp01(r.Float32() * 0.3),
+		Tired:  util.Clamp01(r.Float32() * 0.4),
+		Social: util.Clamp01(r.Float32() * 0.4),
+		Panic:  util.Clamp01(r.Float32() * 0.2),
 		Smoke:  smoke,
 	}
 }

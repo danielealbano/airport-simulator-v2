@@ -6,6 +6,7 @@ import (
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // NextStageTarget returns the target node for the agent's current stage.
@@ -93,7 +94,7 @@ func (e *Env) TopFoodCandidates(a *agent.Agent, maxCandidates int) []int {
 		if math.IsInf(float64(dist), 1) {
 			continue // Unreachable
 		}
-		normDist := clamp01(dist / e.MaxDist)
+		normDist := util.Clamp01(dist / e.MaxDist)
 
 		// Score: 40% preference, 60% proximity (1 - normDist)
 		score := pref*0.4 + (1-normDist)*0.6

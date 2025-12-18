@@ -2,6 +2,8 @@ package airport
 
 import (
 	"testing"
+
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 func TestGenerateWithOrientationTransforms(t *testing.T) {
@@ -39,7 +41,7 @@ func TestGenerateWithVerticalFlip(t *testing.T) {
 	flipVCfg.FlipVertical = true
 	flipVAp := Generate(flipVCfg)
 
-	totalH := maxf(baseCfg.ZOutH, maxf(baseCfg.Z0H, baseCfg.Z1H))
+	totalH := util.Maxf(baseCfg.ZOutH, util.Maxf(baseCfg.Z0H, baseCfg.Z1H))
 	for i := range baseAp.Nodes {
 		expectedY := totalH - baseAp.Nodes[i].Y
 		if flipVAp.Nodes[i].Y != expectedY {

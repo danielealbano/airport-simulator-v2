@@ -26,6 +26,11 @@ type RewardCfg struct {
 	QueueAbandonCheckin float32 // Major penalty for checkin queue
 	QueueAbandonGate    float32 // Major penalty for gate queue
 
+	// Final state penalty for boarding with high needs
+	// Penalty = FinalNeedPenaltyPerUnit * (needValue - FinalNeedThreshold) for each need above threshold
+	FinalNeedPenaltyPerUnit float32
+	FinalNeedThreshold      float32
+
 	// Starting score compensation for longer wait times
 	// Formula: StartingScoreBase * pow(waitHours, StartingScoreExponent)
 	StartingScoreBase     float32
@@ -37,13 +42,14 @@ func DefaultRewardCfg() RewardCfg {
 	return RewardCfg{
 		TimePenaltyPerSec: 0.001,
 
-		NeedPenaltyHunger: 0.004,
-		NeedPenaltyThirst: 0.004,
-		NeedPenaltyPee:    0.005,
-		NeedPenaltyPoo:    0.006,
-		NeedPenaltyTired:  0.002,
-		NeedPenaltySocial: 0.001,
-		NeedPenaltyPanic:  0.006,
+		// Need penalties ~5-10x higher to compete with stage bonuses
+		NeedPenaltyHunger: 0.025,
+		NeedPenaltyThirst: 0.030,
+		NeedPenaltyPee:    0.035,
+		NeedPenaltyPoo:    0.040,
+		NeedPenaltyTired:  0.015,
+		NeedPenaltySocial: 0.008,
+		NeedPenaltyPanic:  0.040,
 
 		StageBonusEntrance: 2.0,
 		StageBonusCheckin:  5.0,
@@ -54,6 +60,10 @@ func DefaultRewardCfg() RewardCfg {
 		QueueAbandonPOI:     -0.1, // Small penalty for POI queues
 		QueueAbandonCheckin: -1.0, // Major penalty for checkin
 		QueueAbandonGate:    -1.5, // Major penalty for gate
+
+		// Final state penalty: -2.0 per need above 50% when boarding
+		FinalNeedPenaltyPerUnit: -2.0,
+		FinalNeedThreshold:      0.5,
 
 		StartingScoreBase:     4.0,
 		StartingScoreExponent: 1.0,

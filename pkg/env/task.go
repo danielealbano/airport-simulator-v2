@@ -4,7 +4,11 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
 	"github.com/danielealbano/airport-simulator/pkg/config"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
+
+// SleepOnGroundEfficiency is the multiplier for rest gain when sleeping on ground vs bench.
+const SleepOnGroundEfficiency = 0.7
 
 func (e *Env) updateTask(a *agent.Agent, dt float32) {
 	if !a.Task.Active {
@@ -86,19 +90,19 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 
 	switch a.Task.Action {
 	case agent.ActFood:
-		a.Needs.Hunger = clamp01(a.Needs.Hunger - needsCfg.EatGain)
+		a.Needs.Hunger = util.Clamp01(a.Needs.Hunger - needsCfg.EatGain)
 	case agent.ActDrink:
-		a.Needs.Thirst = clamp01(a.Needs.Thirst - needsCfg.DrinkGain)
+		a.Needs.Thirst = util.Clamp01(a.Needs.Thirst - needsCfg.DrinkGain)
 	case agent.ActPee:
-		a.Needs.Pee = clamp01(a.Needs.Pee - needsCfg.PeeGain)
+		a.Needs.Pee = util.Clamp01(a.Needs.Pee - needsCfg.PeeGain)
 	case agent.ActPoo:
-		a.Needs.Poo = clamp01(a.Needs.Poo - needsCfg.PooGain)
+		a.Needs.Poo = util.Clamp01(a.Needs.Poo - needsCfg.PooGain)
 	case agent.ActPeeOnGround:
-		a.Needs.Pee = clamp01(a.Needs.Pee - needsCfg.PeeGain)
-		a.Needs.Panic = clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
+		a.Needs.Pee = util.Clamp01(a.Needs.Pee - needsCfg.PeeGain)
+		a.Needs.Panic = util.Clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
 	case agent.ActPooOnGround:
-		a.Needs.Poo = clamp01(a.Needs.Poo - needsCfg.PooGain)
-		a.Needs.Panic = clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
+		a.Needs.Poo = util.Clamp01(a.Needs.Poo - needsCfg.PooGain)
+		a.Needs.Panic = util.Clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
 	case agent.ActBench:
 		// Proportional rest: gain scales with time actually spent resting
 		maxServiceSec := agent.ActBench.ServiceTimeSec()
@@ -108,25 +112,25 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 			if q := e.Queues.Get(a.Task.TargetNode); q != nil {
 				node := e.Airport.Nodes[a.Task.TargetNode]
 				queueWait := float32(q.Len()) * node.BaseServiceSec
-				actualServiceSec = maxf(0, actualServiceSec-queueWait)
+				actualServiceSec = util.Maxf(0, actualServiceSec-queueWait)
 			}
 		}
-		actualServiceSec = minf(actualServiceSec, maxServiceSec)
+		actualServiceSec = util.Minf(actualServiceSec, maxServiceSec)
 		proportion := actualServiceSec / maxServiceSec
-		a.Needs.Tired = clamp01(a.Needs.Tired - needsCfg.RestGain*proportion)
+		a.Needs.Tired = util.Clamp01(a.Needs.Tired - needsCfg.RestGain*proportion)
 	case agent.ActSleepOnGround:
 		// Proportional rest for sleep on ground (less effective than bench)
 		maxServiceSec := agent.ActSleepOnGround.ServiceTimeSec()
-		actualServiceSec := minf(e.NowSec-a.Task.StartedAtSec, maxServiceSec)
+		actualServiceSec := util.Minf(e.NowSec-a.Task.StartedAtSec, maxServiceSec)
 		proportion := actualServiceSec / maxServiceSec
-		a.Needs.Tired = clamp01(a.Needs.Tired - needsCfg.RestGain*0.7*proportion)
-		a.Needs.Panic = clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
+		a.Needs.Tired = util.Clamp01(a.Needs.Tired - needsCfg.RestGain*SleepOnGroundEfficiency*proportion)
+		a.Needs.Panic = util.Clamp01(a.Needs.Panic + a.Task.Action.PanicPenalty())
 	case agent.ActSocial, agent.ActTalkToPassenger:
-		a.Needs.Social = clamp01(a.Needs.Social - needsCfg.SocialGain)
+		a.Needs.Social = util.Clamp01(a.Needs.Social - needsCfg.SocialGain)
 	case agent.ActCalm:
-		a.Needs.Panic = clamp01(a.Needs.Panic - needsCfg.CalmGain)
+		a.Needs.Panic = util.Clamp01(a.Needs.Panic - needsCfg.CalmGain)
 	case agent.ActSmoke:
-		a.Needs.Smoke = clamp01(a.Needs.Smoke - needsCfg.SmokeGain)
+		a.Needs.Smoke = util.Clamp01(a.Needs.Smoke - needsCfg.SmokeGain)
 	}
 
 	if a.Task.TargetNode >= 0 {

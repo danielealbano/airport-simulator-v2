@@ -145,6 +145,9 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold">Agent #{agent.id}</h3>
         <div className="flex items-center gap-2">
+          <span className={`font-mono text-xs ${agent.score >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+            {agent.score >= 0 ? '+' : ''}{agent.score.toFixed(1)}
+          </span>
           {!agent.arrived && (
             <span className="px-2 py-0.5 bg-gray-500/20 text-gray-400 rounded text-xs">
               Pending
@@ -169,7 +172,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
       </div>
 
       {/* Stage Progress - Subtle indicators */}
-      <div className="mb-4 flex items-center justify-between">
+      <div className="mb-2 flex items-center justify-between">
         <StageProgress stage={agent.stage} />
         <span className="text-xs text-[var(--text-secondary)]">
           {getZoneName(agent.zone)}
@@ -177,59 +180,40 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
       </div>
 
       {/* Flight Info */}
-      <div className="mb-4">
-        <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
-          Flight Info
-        </h4>
-        <div className="grid grid-cols-2 gap-2 text-sm">
-          {!agent.arrived && (
-            <div>
-              <span className="text-[var(--text-secondary)]">Arrives in:</span>
-              <div className="font-mono text-gray-400">
-                {formatTime(agent.arrivesAtSec - nowSec)}
-              </div>
-            </div>
-          )}
-          <div>
-            <span className="text-[var(--text-secondary)]">Departs in:</span>
-            {agent.boarded ? (
-              <div className="font-mono text-green-400">Boarded ✓</div>
-            ) : agent.missed ? (
-              <div className="font-mono text-red-400">MISSED</div>
-            ) : (
-              <div className={`font-mono ${timeUntilDepart < 600 ? 'text-red-400' : (timeUntilDepart < 1200 ? 'text-yellow-400' : '')}`}>
-                {formatTime(Math.max(0, timeUntilDepart))}
-              </div>
+      <div className="mb-2">
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-xs font-semibold text-[var(--text-secondary)] uppercase">Flight</span>
+          <div className="flex items-center gap-3">
+            {!agent.arrived && (
+              <span className="text-[var(--text-secondary)]">
+                Arrives: <span className="font-mono text-gray-400">{formatTime(agent.arrivesAtSec - nowSec)}</span>
+              </span>
             )}
-          </div>
-          <div>
-            <span className="text-[var(--text-secondary)]">Score:</span>
-            <div className={`font-mono ${agent.score >= 0 ? 'text-green-400' : 'text-red-400'}`}>
-              {agent.score.toFixed(2)}
-            </div>
+            <span className="text-[var(--text-secondary)]">
+              Departs:{' '}
+              {agent.boarded ? (
+                <span className="font-mono text-green-400">Boarded ✓</span>
+              ) : agent.missed ? (
+                <span className="font-mono text-red-400">MISSED</span>
+              ) : (
+                <span className={`font-mono ${timeUntilDepart < 600 ? 'text-red-400' : (timeUntilDepart < 1200 ? 'text-yellow-400' : '')}`}>
+                  {formatTime(Math.max(0, timeUntilDepart))}
+                </span>
+              )}
+            </span>
           </div>
         </div>
       </div>
 
       {/* Location */}
-      <div className="mb-4">
-        <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
-          Location
-        </h4>
-        <div className="text-sm">
-          <div className="flex justify-between">
-            <span className="text-[var(--text-secondary)]">Node:</span>
-            <span className="font-mono">#{agent.posNode}</span>
-          </div>
-          {currentNode && (
-            <div className="flex justify-between">
-              <span className="text-[var(--text-secondary)]">Type:</span>
+      <div className="mb-2">
+        <div className="flex items-center justify-between text-sm">
+          <span className="text-xs font-semibold text-[var(--text-secondary)] uppercase">Location</span>
+          <div className="flex items-center gap-3">
+            {currentNode && (
               <span className="capitalize">{currentNode.type.replace('_', ' ')}</span>
-            </div>
-          )}
-          <div className="flex justify-between">
-            <span className="text-[var(--text-secondary)]">Position:</span>
-            <span className="font-mono">
+            )}
+            <span className="font-mono text-[var(--text-secondary)]">
               ({agent.posX.toFixed(1)}, {agent.posY.toFixed(1)})
             </span>
           </div>
@@ -237,7 +221,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
       </div>
 
       {/* Needs */}
-      <div className="mb-4">
+      <div className="mb-2">
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
           Needs
         </h4>

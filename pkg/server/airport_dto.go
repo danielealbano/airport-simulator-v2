@@ -7,23 +7,22 @@ import (
 // NodeTypeStrings maps internal node type int to string.
 // Must match order in airport.NodeType constants.
 var NodeTypeStrings = []string{
-	"waypoint",
-	"checkin",
-	"security_entry",
-	"security_exit",
-	"gate",
-	"food",
-	"drink",
-	"wc",
-	"urinal",
-	"bench",
-	"social_spot",
-	"calm_spot",
-	"smoking_area",
-	"bus_drop",
-	"car_drop",
-	"taxi_drop",
-	"entrance",
+	"waypoint",       // 0: NodeWaypoint
+	"checkin",        // 1: NodeCheckin
+	"security_entry", // 2: NodeSecurityEntry
+	"security_exit",  // 3: NodeSecurityExit
+	"gate",           // 4: NodeGate
+	"food",           // 5: NodeFood
+	"drink",          // 6: NodeDrink
+	"wc",             // 7: NodeWC
+	"bench",          // 8: NodeBench
+	"social_spot",    // 9: NodeSocialSpot
+	"calm_spot",      // 10: NodeCalmSpot
+	"smoking_area",   // 11: NodeSmokingArea
+	"bus_drop",       // 12: NodeBusDrop
+	"car_drop",       // 13: NodeCarDrop
+	"taxi_drop",      // 14: NodeTaxiDrop
+	"entrance",       // 15: NodeEntrance
 }
 
 // ZoneStrings maps zone int to string.

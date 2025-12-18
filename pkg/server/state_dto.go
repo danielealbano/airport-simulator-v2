@@ -4,6 +4,7 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
 	"github.com/danielealbano/airport-simulator/pkg/env"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // BuildStateDTO creates a StateDTO from the current environment state.
@@ -165,7 +166,7 @@ func calculateAgentPosition(a *agent.Agent, ap *airport.Airport) (float32, float
 		a.Walking.ToNode >= 0 && a.Walking.ToNode < len(ap.Nodes) {
 		fromNode := ap.Nodes[a.Walking.FromNode]
 		toNode := ap.Nodes[a.Walking.ToNode]
-		progress := clampProgress(a.Walking.Progress)
+		progress := util.Clamp01(a.Walking.Progress)
 		posX = fromNode.X + (toNode.X-fromNode.X)*progress
 		posY = fromNode.Y + (toNode.Y-fromNode.Y)*progress
 	} else if a.Task.Active && a.Task.TargetNode >= 0 && a.Task.TargetNode < len(ap.Nodes) {
@@ -174,17 +175,6 @@ func calculateAgentPosition(a *agent.Agent, ap *airport.Airport) (float32, float
 	}
 
 	return posX, posY
-}
-
-// clampProgress clamps progress to [0, 1].
-func clampProgress(p float32) float32 {
-	if p < 0 {
-		return 0
-	}
-	if p > 1 {
-		return 1
-	}
-	return p
 }
 
 // buildNeedsDTO creates a NeedsDTO from an agent.
