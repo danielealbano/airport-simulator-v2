@@ -15,6 +15,7 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/env"
 	"github.com/danielealbano/airport-simulator/pkg/nn"
 	"github.com/danielealbano/airport-simulator/pkg/server"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // NewTrainer creates a new Trainer instance.
@@ -215,6 +216,15 @@ func (t *Trainer) runSimulationLoop(
 	return epReturn, epDecisions, episodeLosses
 }
 
+// Per-transition reward clipping bounds to prevent extreme values from destabilizing training.
+// This clips the accumulated reward when storing transitions, not per-tick.
+// Allows normal signals (+30 stage bonus, -100 missed flight) to pass through,
+// while capping extreme outliers (prolonged panic accumulating -300+).
+const (
+	MinTransitionReward = -50.0
+	MaxTransitionReward = 50.0
+)
+
 // processAgent handles a single agent's tick: rewards, task completion, decisions.
 func (t *Trainer) processAgent(
 	a *agent.Agent,
@@ -395,6 +405,7 @@ func (t *Trainer) handleIdleDecision(
 }
 
 // startNewTask initiates a task for an agent.
+// If walking is required, the task (and queue join) is deferred until arrival.
 func (t *Trainer) startNewTask(
 	a *agent.Agent,
 	simEnv *env.Env,
@@ -404,10 +415,18 @@ func (t *Trainer) startNewTask(
 	legal []bool,
 ) {
 	targetNode := simEnv.ChooseTargetForAction(a, act)
+
+	// If walking is required, defer task start until arrival
 	if !act.IsGroundAction() && targetNode != a.PosNode {
-		simEnv.StartWalking(a, targetNode)
+		simEnv.StartWalkingWithPending(a, targetNode, act)
+	} else {
+		// Ground action or already at target: start task immediately
+		// If task fails (e.g., queue full), fall back to waiting
+		if !simEnv.StartTask(a, act, targetNode) {
+			simEnv.StartTask(a, agent.ActWait, a.PosNode)
+			act = agent.ActWait
+		}
 	}
-	simEnv.StartTask(a, act, targetNode)
 
 	a.LastObs = obs
 	a.LastAct = act
@@ -432,10 +451,13 @@ func (t *Trainer) addTransition(
 	discSteps := a.PendingT / float32(config.BaseStepSec)
 	disc := powf(float32(t.TrainCfg.Gamma), discSteps)
 
+	// Clip accumulated reward to prevent extreme outliers from dominating training
+	clippedR := util.Clamp32(a.PendingR, MinTransitionReward, MaxTransitionReward)
+
 	t.Replay.Add(nn.Transition{
 		S:        a.LastObs,
 		A:        int(a.LastAct),
-		R:        a.PendingR,
+		R:        clippedR,
 		S2:       s2,
 		Done:     done,
 		Legal2:   legal2,
@@ -458,6 +480,16 @@ func (t *Trainer) makeChecker(
 		Airport:         ap,
 		Phase:           phase,
 		OtherAgentsNear: simEnv.HasNearbyAgents(a, 20),
+		IsQueueFull: func(nodeID int) bool {
+			if nodeID < 0 || nodeID >= len(ap.Nodes) {
+				return false
+			}
+			capacity := ap.Nodes[nodeID].Capacity
+			if capacity <= 0 {
+				return false // No capacity limit
+			}
+			return simEnv.Queues.IsQueueFull(nodeID, capacity)
+		},
 	}
 }
 

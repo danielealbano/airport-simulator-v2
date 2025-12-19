@@ -51,6 +51,20 @@ func TestDefaultNeedsCfg(t *testing.T) {
 		}
 	}
 
+	// Consumption bumps should be in (0, 1]
+	bumps := []struct {
+		name string
+		val  float32
+	}{
+		{"DrinkToPeeBump", cfg.DrinkToPeeBump},
+		{"EatToPooBump", cfg.EatToPooBump},
+	}
+	for _, b := range bumps {
+		if b.val <= 0 || b.val > 1 {
+			t.Errorf("%s = %.2f, want in (0, 1]", b.name, b.val)
+		}
+	}
+
 	// Default should validate
 	if err := cfg.Validate(); err != nil {
 		t.Errorf("DefaultNeedsCfg() should validate: %v", err)
@@ -161,9 +175,15 @@ func TestNeedsCfgValidate(t *testing.T) {
 		{"eat gain < 0", func(c *NeedsCfg) { c.EatGain = -0.1 }, true},
 		{"drink gain > 1", func(c *NeedsCfg) { c.DrinkGain = 2.0 }, true},
 		{"pee gain < 0", func(c *NeedsCfg) { c.PeeGain = -1 }, true},
+		{"drink to pee bump > 1", func(c *NeedsCfg) { c.DrinkToPeeBump = 1.5 }, true},
+		{"drink to pee bump < 0", func(c *NeedsCfg) { c.DrinkToPeeBump = -0.1 }, true},
+		{"eat to poo bump > 1", func(c *NeedsCfg) { c.EatToPooBump = 2.0 }, true},
+		{"eat to poo bump < 0", func(c *NeedsCfg) { c.EatToPooBump = -1 }, true},
 		{"zero rate is ok", func(c *NeedsCfg) { c.HungerRatePerSec = 0 }, false},
 		{"zero gain is ok", func(c *NeedsCfg) { c.EatGain = 0 }, false},
 		{"gain = 1 is ok", func(c *NeedsCfg) { c.EatGain = 1 }, false},
+		{"zero bump is ok", func(c *NeedsCfg) { c.DrinkToPeeBump = 0 }, false},
+		{"bump = 1 is ok", func(c *NeedsCfg) { c.EatToPooBump = 1 }, false},
 	}
 
 	for _, tt := range tests {

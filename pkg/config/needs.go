@@ -24,6 +24,10 @@ type NeedsCfg struct {
 	CalmGain   float32
 	SmokeGain  float32
 
+	// Consumption side-effects: eating/drinking increases pee/poo needs
+	DrinkToPeeBump float32 // Added to Pee when drinking
+	EatToPooBump   float32 // Added to Poo when eating
+
 	// Panic auto-reduction when other needs are under control
 	PanicReductionRatePerSec float32 // Rate of panic reduction when calm
 	PanicReductionThreshold  float32 // All needs must be below this for panic to reduce
@@ -33,10 +37,10 @@ type NeedsCfg struct {
 func DefaultNeedsCfg() NeedsCfg {
 	return NeedsCfg{
 		// Rates: reach 1.0 in approximately these times
-		HungerRatePerSec: 1.0 / (60 * 60),  // ~1h to full hunger
-		ThirstRatePerSec: 1.2 / (60 * 60),  // ~50min to full thirst
-		PeeRatePerSec:    1.5 / (60 * 60),  // ~40min to full pee need
-		PooRatePerSec:    0.5 / (60 * 60),  // ~2h to full poo need
+		HungerRatePerSec: 1.0 / (60 * 60),   // ~1h to full hunger
+		ThirstRatePerSec: 1.2 / (60 * 60),   // ~50min to full thirst
+		PeeRatePerSec:    0.25 / (60 * 60),  // ~4h to full pee need (slow base, bumped by drinking)
+		PooRatePerSec:    0.125 / (60 * 60), // ~8h to full poo need (slow base, bumped by eating)
 		TiredRatePerSec:  0.6 / (60 * 60),  // ~1.5h to full tired
 		SocialRatePerSec: 0.3 / (60 * 60),  // ~3h to full social need
 		PanicRatePerSec:  0.6 / (60 * 60),  // Base rate, modified by context
@@ -51,6 +55,10 @@ func DefaultNeedsCfg() NeedsCfg {
 		SocialGain: 0.5,
 		CalmGain:   0.6,
 		SmokeGain:  0.8,
+
+		// Consumption side-effects
+		DrinkToPeeBump: 0.25, // Drinking adds 25% to pee need
+		EatToPooBump:   0.15, // Eating adds 15% to poo need
 
 		// Panic auto-reduction: if all needs below 40%, panic reduces at 0.3/hour
 		PanicReductionRatePerSec: 0.3 / (60 * 60),
@@ -110,6 +118,14 @@ func (c NeedsCfg) Validate() error {
 	}
 	if c.SmokeGain < 0 || c.SmokeGain > 1 {
 		return errors.New("SmokeGain must be in range [0, 1]")
+	}
+
+	// Consumption side-effect bumps validation
+	if c.DrinkToPeeBump < 0 || c.DrinkToPeeBump > 1 {
+		return errors.New("DrinkToPeeBump must be in range [0, 1]")
+	}
+	if c.EatToPooBump < 0 || c.EatToPooBump > 1 {
+		return errors.New("EatToPooBump must be in range [0, 1]")
 	}
 
 	// Panic reduction validation

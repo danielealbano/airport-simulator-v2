@@ -7,6 +7,16 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/airport"
 )
 
+// StartWalkingWithPending begins walking to a destination with a pending action to execute on arrival.
+// The task (and queue join) is deferred until the agent physically arrives at the destination.
+func (e *Env) StartWalkingWithPending(a *agent.Agent, toNode int, act agent.Action) {
+	e.StartWalking(a, toNode)
+	if a.Walking.Active {
+		a.Walking.PendingAction = act
+		a.Walking.PendingTarget = toNode
+	}
+}
+
 // StartWalking begins walking to a destination.
 func (e *Env) StartWalking(a *agent.Agent, toNode int) {
 	d := e.Airport.Distance(a.PosNode, toNode)
@@ -25,23 +35,25 @@ func (e *Env) StartWalking(a *agent.Agent, toNode int) {
 		segLen := e.segmentDist(path[0], path[1])
 
 		a.Walking = agent.WalkState{
-			Active:     true,
-			Path:       path,
-			PathIdx:    0,
-			FromNode:   path[0],
-			ToNode:     path[1],
-			Progress:   0,
-			TotalDist:  d,
-			SegmentLen: segLen,
+			Active:        true,
+			Path:          path,
+			PathIdx:       0,
+			FromNode:      path[0],
+			ToNode:        path[1],
+			Progress:      0,
+			TotalDist:     d,
+			SegmentLen:    segLen,
+			PendingAction: agent.ActNone,
 		}
 	} else {
 		// Direct mode: single segment from start to end
 		a.Walking = agent.WalkState{
-			Active:    true,
-			FromNode:  a.PosNode,
-			ToNode:    toNode,
-			Progress:  0,
-			TotalDist: d,
+			Active:        true,
+			FromNode:      a.PosNode,
+			ToNode:        toNode,
+			Progress:      0,
+			TotalDist:     d,
+			PendingAction: agent.ActNone,
 		}
 	}
 }
@@ -79,7 +91,7 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 
 			// GUARD: Post-security agents cannot walk to landside
 			if a.Stage >= agent.StageToGate && destZone == airport.ZoneLandside {
-				a.Walking = agent.WalkState{}
+				e.finishWalking(a, false) // Aborted, don't trigger pending task
 				return
 			}
 
@@ -89,7 +101,7 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 
 			// Check if we've reached the final destination
 			if a.Walking.PathIdx >= len(a.Walking.Path)-1 {
-				a.Walking = agent.WalkState{}
+				e.finishWalking(a, true) // Arrived, trigger pending task
 				return
 			}
 
@@ -116,13 +128,29 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 
 			// GUARD: Post-security agents cannot walk to landside
 			if a.Stage >= agent.StageToGate && destZone == airport.ZoneLandside {
-				a.Walking = agent.WalkState{}
+				e.finishWalking(a, false) // Aborted, don't trigger pending task
 				return
 			}
 
 			a.PosNode = a.Walking.ToNode
 			a.Zone = destZone
-			a.Walking = agent.WalkState{}
+			e.finishWalking(a, true) // Arrived, trigger pending task
+		}
+	}
+}
+
+// finishWalking clears walking state and triggers pending task if arrived successfully.
+func (e *Env) finishWalking(a *agent.Agent, triggerPending bool) {
+	pendingAction := a.Walking.PendingAction
+	pendingTarget := a.Walking.PendingTarget
+
+	a.Walking = agent.WalkState{}
+
+	// Start pending task now that agent has arrived
+	if triggerPending && pendingAction != agent.ActNone {
+		// If task fails (e.g., queue became full while walking), fall back to waiting
+		if !e.StartTask(a, pendingAction, pendingTarget) {
+			e.StartTask(a, agent.ActWait, a.PosNode)
 		}
 	}
 }

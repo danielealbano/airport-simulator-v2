@@ -67,7 +67,7 @@ func DefaultRewardCfg() RewardCfg {
 		NeedPenaltyPoo:    0.020, // Medium - more urgent than pee
 		NeedPenaltyTired:  0.005, // Very low - being tired is normal
 		NeedPenaltySocial: 0.003, // Minimal - social needs aren't urgent
-		NeedPenaltyPanic:  0.025, // Higher - panic is genuinely bad
+		NeedPenaltyPanic:  0.010, // Reduced from 0.025 - prevent panic from dominating training
 
 		// Thresholds: no penalty below these values
 		NeedThresholdHunger: 0.50, // Penalty only when moderately hungry
@@ -80,13 +80,13 @@ func DefaultRewardCfg() RewardCfg {
 
 		// Critical: extra penalty when needs are dangerously high (>85%)
 		CriticalThreshold:   0.85,
-		CriticalPenaltyBase: 0.5,
+		CriticalPenaltyBase: 0.25, // Reduced from 0.5 - prevent catastrophic penalties
 
-		StageBonusEntrance: 2.0,
-		StageBonusCheckin:  5.0,
-		StageBonusSecurity: 5.0,
-		StageBonusGate:     12.0, // Final stage, higher reward
-		MissFlightPenalty:  -10.0,
+		StageBonusEntrance: 5.0,    // Entering airport
+		StageBonusCheckin:  15.0,   // Completed check-in
+		StageBonusSecurity: 20.0,   // Passed security (hardest stage)
+		StageBonusGate:     30.0,   // Final boarding - biggest reward
+		MissFlightPenalty:  -100.0, // Massive penalty for missing flight
 
 		QueueAbandonPOI:     -0.1, // Small penalty for POI queues
 		QueueAbandonCheckin: -1.0, // Major penalty for checkin

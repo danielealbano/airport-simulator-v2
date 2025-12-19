@@ -25,7 +25,8 @@ func (e *Env) checkFlightMissed(a *agent.Agent) {
 }
 
 // StartTask begins a task at the current location.
-func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) {
+// Returns false if the task could not be started (e.g., queue is full).
+func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 	serviceSec := act.ServiceTimeSec()
 
 	// Reset queue tracking
@@ -34,6 +35,10 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) {
 
 	if act.RequiresPOI() && targetNode >= 0 {
 		node := e.Airport.Nodes[targetNode]
+		// Check capacity for POIs (capacity > 0 means there's a limit)
+		if node.Capacity > 0 && e.Queues.IsQueueFull(targetNode, node.Capacity) {
+			return false // Queue is full, cannot start task
+		}
 		q := e.Queues.GetOrCreate(targetNode, node.Capacity)
 		q.Join(a.ID, e.NowSec)
 
@@ -67,6 +72,7 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) {
 		RemainSec:    serviceSec,
 		StartedAtSec: e.NowSec,
 	}
+	return true
 }
 
 // FinishTask completes a task and applies effects.
@@ -91,8 +97,10 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	switch a.Task.Action {
 	case agent.ActFood:
 		a.Needs.Hunger = util.Clamp01(a.Needs.Hunger - needsCfg.EatGain)
+		a.Needs.Poo = util.Clamp01(a.Needs.Poo + needsCfg.EatToPooBump)
 	case agent.ActDrink:
 		a.Needs.Thirst = util.Clamp01(a.Needs.Thirst - needsCfg.DrinkGain)
+		a.Needs.Pee = util.Clamp01(a.Needs.Pee + needsCfg.DrinkToPeeBump)
 	case agent.ActPee:
 		a.Needs.Pee = util.Clamp01(a.Needs.Pee - needsCfg.PeeGain)
 	case agent.ActPoo:

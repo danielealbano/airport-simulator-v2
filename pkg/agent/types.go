@@ -169,6 +169,10 @@ type WalkState struct {
 	TotalDist  float32 // Total distance of entire walk
 	SegmentLen float32 // Length of current segment (for path mode)
 	ElapsedSec float32
+
+	// Pending task to start on arrival (deferred queue joining)
+	PendingAction Action
+	PendingTarget int
 }
 
 // Task represents an ongoing action.
@@ -242,16 +246,16 @@ func (a *Agent) IsInQueue() bool {
 	return a.InQueueNode >= 0
 }
 
-// HasCriticalNeed returns true if any need is at 100% (maxed out) or panic >= 90%.
+// HasCriticalNeed returns true if any need is >= 95% or panic >= 90%.
 // Used to prevent boarding until needs are addressed.
 func (a *Agent) HasCriticalNeed() bool {
-	return a.Needs.Hunger >= 1.0 ||
-		a.Needs.Thirst >= 1.0 ||
-		a.Needs.Pee >= 1.0 ||
-		a.Needs.Poo >= 1.0 ||
-		a.Needs.Tired >= 1.0 ||
-		a.Needs.Social >= 1.0 ||
-		a.Needs.Panic >= 0.9 // Panic blocks boarding at 90%
+	return a.Needs.Hunger >= 0.95 ||
+		a.Needs.Thirst >= 0.95 ||
+		a.Needs.Pee >= 0.95 ||
+		a.Needs.Poo >= 0.95 ||
+		a.Needs.Tired >= 0.95 ||
+		a.Needs.Social >= 0.95 ||
+		a.Needs.Panic >= 0.90
 }
 
 // QueueDecisionInterval is the number of ticks between queue abandonment decisions.

@@ -1277,6 +1277,172 @@ func TestChooseTargetForAction_Food_UsesWeightedSelection(t *testing.T) {
 	}
 }
 
+// =====================================
+// Deferred Queue Joining Tests
+// =====================================
+
+func TestStartWalkingWithPending_SetsPendingFields(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
+
+	a := &env.Agents[0]
+	foodNodes := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeFood)
+	if len(foodNodes) == 0 {
+		t.Skip("no food nodes")
+	}
+
+	// Move agent to landside but away from food
+	entrances := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeEntrance)
+	if len(entrances) == 0 {
+		t.Skip("no entrances")
+	}
+	a.PosNode = entrances[0]
+	a.Zone = airport.ZoneLandside
+
+	// Start walking with pending food action
+	env.StartWalkingWithPending(a, foodNodes[0], agent.ActFood)
+
+	if !a.Walking.Active {
+		t.Error("walking should be active")
+	}
+	if a.Walking.PendingAction != agent.ActFood {
+		t.Errorf("pending action should be ActFood, got %v", a.Walking.PendingAction)
+	}
+	if a.Walking.PendingTarget != foodNodes[0] {
+		t.Errorf("pending target should be %d, got %d", foodNodes[0], a.Walking.PendingTarget)
+	}
+}
+
+func TestStartWalkingWithPending_NoQueueJoinUntilArrival(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
+
+	a := &env.Agents[0]
+	foodNodes := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeFood)
+	if len(foodNodes) == 0 {
+		t.Skip("no food nodes")
+	}
+
+	// Move agent to landside away from food
+	entrances := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeEntrance)
+	if len(entrances) == 0 {
+		t.Skip("no entrances")
+	}
+	a.PosNode = entrances[0]
+	a.Zone = airport.ZoneLandside
+
+	// Start walking with pending food action
+	env.StartWalkingWithPending(a, foodNodes[0], agent.ActFood)
+
+	// Agent should NOT be in queue while walking
+	if a.IsInQueue() {
+		t.Error("agent should NOT be in queue while walking (queue join should be deferred)")
+	}
+
+	// Queue should be empty
+	q := env.Queues.Get(foodNodes[0])
+	if q != nil && q.Len() > 0 {
+		t.Error("queue should be empty while agent is walking")
+	}
+
+	// Task should NOT be active while walking
+	if a.Task.Active {
+		t.Error("task should NOT be active while walking (deferred until arrival)")
+	}
+}
+
+func TestWalkingCompletion_TriggersQueueJoin(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	needsCfg := config.DefaultNeedsCfg()
+
+	a := &env.Agents[0]
+	foodNodes := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeFood)
+	if len(foodNodes) == 0 {
+		t.Skip("no food nodes")
+	}
+
+	// Move agent to landside
+	entrances := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeEntrance)
+	if len(entrances) == 0 {
+		t.Skip("no entrances")
+	}
+	a.PosNode = entrances[0]
+	a.Zone = airport.ZoneLandside
+	a.Arrived = true
+
+	// Start walking with pending food action
+	env.StartWalkingWithPending(a, foodNodes[0], agent.ActFood)
+
+	// Simulate walking until completion (walk far enough)
+	for i := 0; i < 1000 && a.Walking.Active; i++ {
+		env.Tick(1.0, needsCfg)
+	}
+
+	// Walking should be complete
+	if a.Walking.Active {
+		t.Error("walking should have completed")
+	}
+
+	// Agent should now be in queue
+	if !a.IsInQueue() {
+		t.Error("agent should be in queue after arriving at POI")
+	}
+	if a.InQueueNode != foodNodes[0] {
+		t.Errorf("agent should be in queue at food node %d, got %d", foodNodes[0], a.InQueueNode)
+	}
+
+	// Task should now be active
+	if !a.Task.Active {
+		t.Error("task should be active after arriving")
+	}
+	if a.Task.Action != agent.ActFood {
+		t.Errorf("task action should be ActFood, got %v", a.Task.Action)
+	}
+}
+
+func TestStartWalking_NoPendingAction(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
+
+	a := &env.Agents[0]
+	target := a.CheckinNode
+
+	// Use plain StartWalking (no pending action)
+	env.StartWalking(a, target)
+
+	if !a.Walking.Active {
+		t.Error("walking should be active")
+	}
+	// PendingAction should be ActNone
+	if a.Walking.PendingAction != agent.ActNone {
+		t.Errorf("pending action should be ActNone (-1), got %v", a.Walking.PendingAction)
+	}
+}
+
+func TestGroundAction_ImmediateTaskStart(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
+
+	a := &env.Agents[0]
+
+	// Ground action at current position
+	env.StartTask(a, agent.ActWait, a.PosNode)
+
+	// Task should be active immediately
+	if !a.Task.Active {
+		t.Error("ground action task should be active immediately")
+	}
+	if a.Task.Action != agent.ActWait {
+		t.Errorf("task action should be ActWait, got %v", a.Task.Action)
+	}
+}
+
 func minInt(a, b int) int {
 	if a < b {
 		return a

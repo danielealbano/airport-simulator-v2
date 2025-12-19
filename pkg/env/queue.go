@@ -127,3 +127,13 @@ func (qm *QueueManager) Occupancy(nodeID int) int {
 	return 0
 }
 
+// IsQueueFull returns true if the queue at the given node is full.
+// Returns false if no queue exists (queue will be created on demand).
+func (qm *QueueManager) IsQueueFull(nodeID int, capacity int) bool {
+	q := qm.queues[nodeID]
+	if q == nil {
+		return false // Queue doesn't exist yet, so not full
+	}
+	return q.Len() >= capacity
+}
+

@@ -7,6 +7,9 @@ import (
 // Action represents an action the agent can take.
 type Action int
 
+// ActNone represents no pending action (sentinel value).
+const ActNone Action = -1
+
 const (
 	ActProgress Action = iota // Go to next stage
 	ActFood                   // Go eat at food stall
@@ -234,9 +237,12 @@ func (a Action) BlocksNeed() int {
 
 // LegalActionsChecker provides context for determining legal actions.
 type LegalActionsChecker struct {
-	Airport        *airport.Airport
-	Phase          CurriculumPhase
+	Airport         *airport.Airport
+	Phase           CurriculumPhase
 	OtherAgentsNear bool // For TalkToPassenger
+	// IsQueueFull returns true if the queue at the given node is full.
+	// If nil, queues are assumed to never be full.
+	IsQueueFull func(nodeID int) bool
 }
 
 // CurriculumPhase represents the training curriculum phase.
@@ -289,8 +295,13 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Progress and Wait always available
-	legal[ActProgress] = true
+	// Progress: blocked at gate stage if agent has critical needs (can't board)
+	// This signals to the model that it must address needs before boarding
+	if agent.Stage == StageToGate && agent.HasCriticalNeed() {
+		legal[ActProgress] = false
+	} else {
+		legal[ActProgress] = true
+	}
 	legal[ActWait] = true
 
 	// No POIs in outside zone
@@ -303,23 +314,33 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Full phase: check POI availability
+	// Full phase: check POI availability and queue capacity
 	z := agent.Zone
-	has := func(t airport.NodeType) bool {
-		return len(checker.Airport.GetNodesByTypeZone(z, t)) > 0
+
+	// hasAvailable checks if a POI type exists and has at least one non-full queue
+	hasAvailable := func(t airport.NodeType) bool {
+		nearest := checker.Airport.NearestNodeOfType(agent.PosNode, z, t)
+		if nearest < 0 {
+			return false
+		}
+		// If no queue checker, assume available
+		if checker.IsQueueFull == nil {
+			return true
+		}
+		return !checker.IsQueueFull(nearest)
 	}
 
-	legal[ActFood] = has(airport.NodeFood)
-	legal[ActDrink] = has(airport.NodeDrink)
-	legal[ActPee] = has(airport.NodeWC)
-	legal[ActPoo] = has(airport.NodeWC)
+	legal[ActFood] = hasAvailable(airport.NodeFood)
+	legal[ActDrink] = hasAvailable(airport.NodeDrink)
+	legal[ActPee] = hasAvailable(airport.NodeWC)
+	legal[ActPoo] = hasAvailable(airport.NodeWC)
 
-	legal[ActBench] = has(airport.NodeBench)
-	legal[ActSocial] = has(airport.NodeSocialSpot)
-	legal[ActCalm] = has(airport.NodeCalmSpot)
+	legal[ActBench] = hasAvailable(airport.NodeBench)
+	legal[ActSocial] = hasAvailable(airport.NodeSocialSpot)
+	legal[ActCalm] = hasAvailable(airport.NodeCalmSpot)
 
 	// Smoke: only for smokers with smoking areas available
-	legal[ActSmoke] = agent.Profile.SmokerLevel > 0 && has(airport.NodeSmokingArea)
+	legal[ActSmoke] = agent.Profile.SmokerLevel > 0 && hasAvailable(airport.NodeSmokingArea)
 
 	// Ground actions: only legal when need is high (>0.8)
 	legal[ActPeeOnGround] = agent.Needs.Pee > 0.8

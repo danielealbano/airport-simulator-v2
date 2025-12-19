@@ -98,8 +98,8 @@ type Node struct {
 
 	// Service timing
 	BaseServiceSec float32
-	BaseQueueSec   float32
-	Capacity       int
+	// Capacity is the max queue length for POIs (0 = no limit, used for mandatory checkpoints)
+	Capacity int
 
 	// Food node specific: cuisine type (0-4), -1 for non-food nodes
 	Cuisine int8

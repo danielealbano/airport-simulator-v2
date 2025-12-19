@@ -20,16 +20,16 @@ func collectDropNodes(ap *airport.Airport) []int {
 func randomNeeds(r *rand.Rand, smokerLevel float32) agent.Needs {
 	smoke := float32(0)
 	if smokerLevel > 0 {
-		smoke = util.Clamp01(r.Float32() * 0.3 * smokerLevel)
+		smoke = util.Clamp01(r.Float32() * 0.1 * smokerLevel) // Max 10% for heavy smoker
 	}
 	return agent.Needs{
-		Hunger: util.Clamp01(r.Float32() * 0.5),
-		Thirst: util.Clamp01(r.Float32() * 0.5),
-		Pee:    util.Clamp01(r.Float32() * 0.4),
-		Poo:    util.Clamp01(r.Float32() * 0.3),
-		Tired:  util.Clamp01(r.Float32() * 0.4),
-		Social: util.Clamp01(r.Float32() * 0.4),
-		Panic:  0, // No starting panic - it builds from environment
+		Hunger: util.Clamp01(r.Float32() * 0.1), // Max 10%
+		Thirst: util.Clamp01(r.Float32() * 0.1), // Max 10%
+		Pee:    util.Clamp01(r.Float32() * 0.1), // Max 10%
+		Poo:    util.Clamp01(r.Float32() * 0.1), // Max 10%
+		Tired:  util.Clamp01(r.Float32() * 0.1), // Max 10%
+		Social: util.Clamp01(r.Float32() * 0.1), // Max 10%
+		Panic:  0,                               // Always 0 at start
 		Smoke:  smoke,
 	}
 }

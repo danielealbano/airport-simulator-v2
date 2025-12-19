@@ -134,8 +134,7 @@ func Generate(cfg GenerateCfg) *Airport {
 			X:              x,
 			Y:              y,
 			BaseServiceSec: 0,
-			BaseQueueSec:   0,
-			Capacity:       1,
+			Capacity:       0, // 0 = no limit (for waypoints and mandatory checkpoints)
 			Cuisine:        -1, // Default: not a food node
 		})
 		placer.update(nodes)
@@ -224,8 +223,7 @@ func Generate(cfg GenerateCfg) *Airport {
 		}
 		entry := addNode(ZoneLandside, NodeSecurityEntry, x0, y0)
 		nodes[entry].BaseServiceSec = 120
-		nodes[entry].BaseQueueSec = 60
-		nodes[entry].Capacity = 3
+		nodes[entry].Capacity = 0 // No queue limit for mandatory checkpoints
 
 		// Security exits at left edge of airside
 		x1 := cfg.ZOutW + cfg.Z0W + securityBuffer
@@ -269,8 +267,7 @@ func Generate(cfg GenerateCfg) *Airport {
 		if found {
 			id := addNode(ZoneLandside, NodeCheckin, x, y)
 			nodes[id].BaseServiceSec = 60
-			nodes[id].BaseQueueSec = 30
-			nodes[id].Capacity = 2
+			nodes[id].Capacity = 0 // No queue limit for mandatory checkpoints
 		}
 	}
 
@@ -319,8 +316,7 @@ func Generate(cfg GenerateCfg) *Airport {
 		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideLeft+minXFromLeft, airsideRight, 0, wallFlex, maxPlacementAttempts, r); ok {
 			id := addNode(ZoneAirside, NodeGate, gx, gy)
 			nodes[id].BaseServiceSec = 15
-			nodes[id].BaseQueueSec = 10
-			nodes[id].Capacity = 5
+			nodes[id].Capacity = 0 // No queue limit for mandatory checkpoints
 			gateNodes = append(gateNodes, id)
 		}
 	}
@@ -335,8 +331,7 @@ func Generate(cfg GenerateCfg) *Airport {
 		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideRight-wallFlex, airsideRight, 0, cfg.Z1H, maxPlacementAttempts, r); ok {
 			id := addNode(ZoneAirside, NodeGate, gx, gy)
 			nodes[id].BaseServiceSec = 15
-			nodes[id].BaseQueueSec = 10
-			nodes[id].Capacity = 5
+			nodes[id].Capacity = 0 // No queue limit for mandatory checkpoints
 			gateNodes = append(gateNodes, id)
 		}
 	}
@@ -352,8 +347,7 @@ func Generate(cfg GenerateCfg) *Airport {
 		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideLeft+minXFromLeft, airsideRight, cfg.Z1H-wallFlex, cfg.Z1H, maxPlacementAttempts, r); ok {
 			id := addNode(ZoneAirside, NodeGate, gx, gy)
 			nodes[id].BaseServiceSec = 15
-			nodes[id].BaseQueueSec = 10
-			nodes[id].Capacity = 5
+			nodes[id].Capacity = 0 // No queue limit for mandatory checkpoints
 			gateNodes = append(gateNodes, id)
 		}
 	}
@@ -365,35 +359,34 @@ func Generate(cfg GenerateCfg) *Airport {
 
 	// POIs helper - places POIs with spacing constraints
 	addPOIs := func(z Zone, food, drink, wc, bench, social, calm int) {
-		addSpacedPOI := func(t NodeType, serviceSec, queueSec float32, cap int) int {
+		addSpacedPOI := func(t NodeType, serviceSec float32, cap int) int {
 			id := addSpacedNode(z, t)
 			if id >= 0 {
 				nodes[id].BaseServiceSec = serviceSec
-				nodes[id].BaseQueueSec = queueSec
 				nodes[id].Capacity = cap
 			}
 			return id
 		}
 		for i := 0; i < food; i++ {
-			id := addSpacedPOI(NodeFood, 120, 60, 2)
+			id := addSpacedPOI(NodeFood, 120, 2)
 			if id >= 0 {
 				nodes[id].Cuisine = int8(r.Intn(CuisineCount)) // Random cuisine type
 			}
 		}
 		for i := 0; i < drink; i++ {
-			addSpacedPOI(NodeDrink, 60, 20, 2)
+			addSpacedPOI(NodeDrink, 60, 2)
 		}
 		for i := 0; i < wc; i++ {
-			addSpacedPOI(NodeWC, 60, 15, 3)
+			addSpacedPOI(NodeWC, 60, 3)
 		}
 		for i := 0; i < bench; i++ {
-			addSpacedPOI(NodeBench, 180, 0, 10)
+			addSpacedPOI(NodeBench, 180, 10)
 		}
 		for i := 0; i < social; i++ {
-			addSpacedPOI(NodeSocialSpot, 120, 0, 8)
+			addSpacedPOI(NodeSocialSpot, 120, 8)
 		}
 		for i := 0; i < calm; i++ {
-			addSpacedPOI(NodeCalmSpot, 60, 0, 6)
+			addSpacedPOI(NodeCalmSpot, 60, 6)
 		}
 	}
 
@@ -405,7 +398,6 @@ func Generate(cfg GenerateCfg) *Airport {
 		id := addSpacedNode(z, NodeSmokingArea)
 		if id >= 0 {
 			nodes[id].BaseServiceSec = 90
-			nodes[id].BaseQueueSec = 0
 			nodes[id].Capacity = 8
 		}
 	}

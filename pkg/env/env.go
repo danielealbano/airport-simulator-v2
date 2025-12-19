@@ -209,26 +209,10 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 			urgencyPanic = cfg.PanicRatePerSec * dt * urgency * 1.2 // Reduced from 12x
 		}
 
-		// Critical needs cascade into panic
-		const critThreshold = float32(0.85)
-		panicFromNeeds := float32(0)
-		if a.Needs.Hunger >= critThreshold {
-			panicFromNeeds += (a.Needs.Hunger - critThreshold) * 0.4
-		}
-		if a.Needs.Thirst >= critThreshold {
-			panicFromNeeds += (a.Needs.Thirst - critThreshold) * 0.4
-		}
-		if a.Needs.Pee >= critThreshold {
-			panicFromNeeds += (a.Needs.Pee - critThreshold) * 0.8 // Urgency causes panic
-		}
-		if a.Needs.Poo >= critThreshold {
-			panicFromNeeds += (a.Needs.Poo - critThreshold) * 1.0 // More urgent
-		}
-		if a.Needs.Tired >= critThreshold {
-			panicFromNeeds += (a.Needs.Tired - critThreshold) * 0.3
-		}
+		// NOTE: Need-based panic cascade disabled to reduce training noise.
+		// Keeping only crowd and urgency panic as useful learning signals.
 
-		totalPanic := (crowdPanic + urgencyPanic + panicFromNeeds*dt) * panicMod
+		totalPanic := (crowdPanic + urgencyPanic) * panicMod
 
 		// Panic reduction: if all other needs are below threshold, panic can reduce
 		allNeedsLow := a.Needs.Hunger < cfg.PanicReductionThreshold &&
