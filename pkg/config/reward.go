@@ -7,6 +7,7 @@ import "errors"
 type RewardCfg struct {
 	TimePenaltyPerSec float32
 
+	// Need penalty rates (applied only when need exceeds threshold)
 	NeedPenaltyHunger float32
 	NeedPenaltyThirst float32
 	NeedPenaltyPee    float32
@@ -14,6 +15,19 @@ type RewardCfg struct {
 	NeedPenaltyTired  float32
 	NeedPenaltySocial float32
 	NeedPenaltyPanic  float32
+
+	// Thresholds: penalties only apply when need exceeds these values
+	NeedThresholdHunger float32
+	NeedThresholdThirst float32
+	NeedThresholdPee    float32
+	NeedThresholdPoo    float32
+	NeedThresholdTired  float32
+	NeedThresholdSocial float32
+	NeedThresholdPanic  float32
+
+	// Critical threshold: extra penalty when needs get dangerously high
+	CriticalThreshold   float32
+	CriticalPenaltyBase float32
 
 	StageBonusEntrance float32 // Entering airport from drop zone
 	StageBonusCheckin  float32
@@ -44,16 +58,29 @@ type RewardCfg struct {
 // DefaultRewardCfg returns sensible default reward configuration.
 func DefaultRewardCfg() RewardCfg {
 	return RewardCfg{
-		TimePenaltyPerSec: 0.001,
+		TimePenaltyPerSec: 0.0005, // Reduced: ~1.8 penalty per hour
 
-		// Need penalties ~5-10x higher to compete with stage bonuses
-		NeedPenaltyHunger: 0.025,
-		NeedPenaltyThirst: 0.030,
-		NeedPenaltyPee:    0.035,
-		NeedPenaltyPoo:    0.040,
-		NeedPenaltyTired:  0.015,
-		NeedPenaltySocial: 0.008,
-		NeedPenaltyPanic:  0.040,
+		// Need penalties (reduced, only apply above threshold)
+		NeedPenaltyHunger: 0.008, // Low - being hungry isn't terrible
+		NeedPenaltyThirst: 0.010, // Low - being thirsty is tolerable
+		NeedPenaltyPee:    0.015, // Medium - can hold it but uncomfortable
+		NeedPenaltyPoo:    0.020, // Medium - more urgent than pee
+		NeedPenaltyTired:  0.005, // Very low - being tired is normal
+		NeedPenaltySocial: 0.003, // Minimal - social needs aren't urgent
+		NeedPenaltyPanic:  0.025, // Higher - panic is genuinely bad
+
+		// Thresholds: no penalty below these values
+		NeedThresholdHunger: 0.50, // Penalty only when moderately hungry
+		NeedThresholdThirst: 0.50, // Penalty only when moderately thirsty
+		NeedThresholdPee:    0.60, // Penalty only when really need to go
+		NeedThresholdPoo:    0.60, // Penalty only when really need to go
+		NeedThresholdTired:  0.70, // Penalty only when very tired
+		NeedThresholdSocial: 0.80, // Penalty only when very lonely
+		NeedThresholdPanic:  0.30, // Panic starts hurting earlier
+
+		// Critical: extra penalty when needs are dangerously high (>85%)
+		CriticalThreshold:   0.85,
+		CriticalPenaltyBase: 0.5,
 
 		StageBonusEntrance: 2.0,
 		StageBonusCheckin:  5.0,
@@ -65,12 +92,12 @@ func DefaultRewardCfg() RewardCfg {
 		QueueAbandonCheckin: -1.0, // Major penalty for checkin
 		QueueAbandonGate:    -1.5, // Major penalty for gate
 
-		// Final state penalty: -2.0 per need above 50% when boarding
-		FinalNeedPenaltyPerUnit: -2.0,
-		FinalNeedThreshold:      0.5,
+		// Final state penalty: -5.0 per need above 70% when boarding
+		FinalNeedPenaltyPerUnit: -5.0,
+		FinalNeedThreshold:      0.7,
 
 		// Satisfaction bonus: reward for satisfying needs (scales with need level)
-		SatisfactionBonusPerUnit: 3.0,
+		SatisfactionBonusPerUnit: 8.0,
 
 		StartingScoreBase:     4.0,
 		StartingScoreExponent: 1.0,
@@ -104,6 +131,37 @@ func (c RewardCfg) Validate() error {
 	}
 	if c.NeedPenaltyPanic < 0 {
 		return errors.New("NeedPenaltyPanic must be non-negative")
+	}
+
+	// Need thresholds should be in [0, 1]
+	if c.NeedThresholdHunger < 0 || c.NeedThresholdHunger > 1 {
+		return errors.New("NeedThresholdHunger must be in [0, 1]")
+	}
+	if c.NeedThresholdThirst < 0 || c.NeedThresholdThirst > 1 {
+		return errors.New("NeedThresholdThirst must be in [0, 1]")
+	}
+	if c.NeedThresholdPee < 0 || c.NeedThresholdPee > 1 {
+		return errors.New("NeedThresholdPee must be in [0, 1]")
+	}
+	if c.NeedThresholdPoo < 0 || c.NeedThresholdPoo > 1 {
+		return errors.New("NeedThresholdPoo must be in [0, 1]")
+	}
+	if c.NeedThresholdTired < 0 || c.NeedThresholdTired > 1 {
+		return errors.New("NeedThresholdTired must be in [0, 1]")
+	}
+	if c.NeedThresholdSocial < 0 || c.NeedThresholdSocial > 1 {
+		return errors.New("NeedThresholdSocial must be in [0, 1]")
+	}
+	if c.NeedThresholdPanic < 0 || c.NeedThresholdPanic > 1 {
+		return errors.New("NeedThresholdPanic must be in [0, 1]")
+	}
+
+	// Critical threshold should be in (0, 1]
+	if c.CriticalThreshold <= 0 || c.CriticalThreshold > 1 {
+		return errors.New("CriticalThreshold must be in (0, 1]")
+	}
+	if c.CriticalPenaltyBase < 0 {
+		return errors.New("CriticalPenaltyBase must be non-negative")
 	}
 
 	// Stage bonuses should be positive

@@ -176,14 +176,14 @@ func Generate(cfg GenerateCfg) *Airport {
 		addSpacedNode(ZoneOutside, NodeWaypoint)
 	}
 
-	// Entrances on left wall of landside (connecting outside to landside)
-	// Positioned with enough margin from outside zone nodes
+	// Entrances on the border between outside and landside zones
+	// Positioned exactly at the zone border (X = ZOutW)
 	entranceNodes := make([]int, 0, cfg.Entrances)
-	entranceMargin := cfg.MinNodeDist + NodeVisualRadius // Extra buffer from zone edge
+	yMargin := cfg.MinNodeDist
 	for i := 0; i < cfg.Entrances; i++ {
-		x := cfg.ZOutW + entranceMargin
+		x := cfg.ZOutW // Exactly on the border
 		yBase := (float32(i)+0.5)/float32(cfg.Entrances)*cfg.Z0H + (r.Float32()-0.5)*10
-		y := util.Clamp32(yBase, entranceMargin, cfg.Z0H-entranceMargin)
+		y := util.Clamp32(yBase, yMargin, cfg.Z0H-yMargin)
 		// Try to find valid Y with small adjustments if needed
 		found := false
 		for attempt := 0; attempt < maxPlacementAttempts; attempt++ {
@@ -191,7 +191,7 @@ func Generate(cfg GenerateCfg) *Airport {
 				found = true
 				break
 			}
-			y = util.Clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, entranceMargin, cfg.Z0H-entranceMargin)
+			y = util.Clamp32(yBase+(r.Float32()-0.5)*cfg.MinNodeDist, yMargin, cfg.Z0H-yMargin)
 		}
 		if found {
 			id := addNode(ZoneLandside, NodeEntrance, x, y)
@@ -305,19 +305,18 @@ func Generate(cfg GenerateCfg) *Airport {
 	airsideRight := airsideLeft + cfg.Z1W
 	// Minimum X offset from landside border to keep gates away from security exits
 	minXFromLeft := float32(50)
-	wallMargin := float32(8)
 	// How far from the wall edge a gate can be placed (flexibility for finding valid spot)
 	wallFlex := float32(15)
 
-	// Place gates on top wall (Y near top edge, X varies)
+	// Place gates on top wall (Y = 0, right at the border)
 	for i := 0; i < topGates; i++ {
 		posRatio := (float32(i) + 0.5) / float32(topGates)
 		// X ranges from minXFromLeft to wall end, evenly distributed
-		xRange := cfg.Z1W - minXFromLeft - wallMargin
+		xRange := cfg.Z1W - minXFromLeft
 		x := airsideLeft + minXFromLeft + posRatio*xRange
-		y := wallMargin // Start at top edge
+		y := float32(0) // Right at the top border
 
-		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideLeft+minXFromLeft, airsideRight-wallMargin, wallMargin, wallMargin+wallFlex, maxPlacementAttempts, r); ok {
+		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideLeft+minXFromLeft, airsideRight, 0, wallFlex, maxPlacementAttempts, r); ok {
 			id := addNode(ZoneAirside, NodeGate, gx, gy)
 			nodes[id].BaseServiceSec = 15
 			nodes[id].BaseQueueSec = 10
@@ -326,15 +325,14 @@ func Generate(cfg GenerateCfg) *Airport {
 		}
 	}
 
-	// Place gates on right wall (X near right edge, Y varies)
+	// Place gates on right wall (X = airsideRight, right at the border)
 	for i := 0; i < rightGates; i++ {
 		posRatio := (float32(i) + 0.5) / float32(rightGates)
-		x := airsideRight - wallMargin // Start at right edge
-		// Y ranges from margin to height-margin, evenly distributed
-		yRange := cfg.Z1H - 2*wallMargin
-		y := wallMargin + posRatio*yRange
+		x := airsideRight // Right at the right border
+		// Y ranges across the full height, evenly distributed
+		y := posRatio * cfg.Z1H
 
-		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideRight-wallMargin-wallFlex, airsideRight-wallMargin, wallMargin, cfg.Z1H-wallMargin, maxPlacementAttempts, r); ok {
+		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideRight-wallFlex, airsideRight, 0, cfg.Z1H, maxPlacementAttempts, r); ok {
 			id := addNode(ZoneAirside, NodeGate, gx, gy)
 			nodes[id].BaseServiceSec = 15
 			nodes[id].BaseQueueSec = 10
@@ -343,15 +341,15 @@ func Generate(cfg GenerateCfg) *Airport {
 		}
 	}
 
-	// Place gates on bottom wall (Y near bottom edge, X varies)
+	// Place gates on bottom wall (Y = Z1H, right at the border)
 	for i := 0; i < bottomGates; i++ {
 		posRatio := (float32(i) + 0.5) / float32(bottomGates)
 		// X ranges from minXFromLeft to wall end, evenly distributed
-		xRange := cfg.Z1W - minXFromLeft - wallMargin
+		xRange := cfg.Z1W - minXFromLeft
 		x := airsideLeft + minXFromLeft + posRatio*xRange
-		y := cfg.Z1H - wallMargin // Start at bottom edge
+		y := cfg.Z1H // Right at the bottom border
 
-		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideLeft+minXFromLeft, airsideRight-wallMargin, cfg.Z1H-wallMargin-wallFlex, cfg.Z1H-wallMargin, maxPlacementAttempts, r); ok {
+		if gx, gy, ok := placeGateWithRetry(placer, x, y, airsideLeft+minXFromLeft, airsideRight, cfg.Z1H-wallFlex, cfg.Z1H, maxPlacementAttempts, r); ok {
 			id := addNode(ZoneAirside, NodeGate, gx, gy)
 			nodes[id].BaseServiceSec = 15
 			nodes[id].BaseQueueSec = 10

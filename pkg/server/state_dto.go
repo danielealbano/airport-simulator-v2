@@ -7,6 +7,73 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
+// BuildPositionUpdateDTO creates a lightweight position update for frequent broadcasts.
+func BuildPositionUpdateDTO(
+	simEnv *env.Env,
+	ap *airport.Airport,
+	episode, totalEpisodes int,
+	phase agent.CurriculumPhase,
+	epsilon, epReturn float32,
+	decisions, replaySize, trainSteps int,
+	avgLoss float32,
+) PositionUpdateDTO {
+	// Only include active agents (arrived but not done)
+	positions := make([]AgentPositionDTO, 0, len(simEnv.Agents))
+	var pending, active, boarded, missed int
+
+	for _, a := range simEnv.Agents {
+		if a.Done {
+			if a.Boarded {
+				boarded++
+			} else if a.Missed {
+				missed++
+			}
+			continue // Skip done agents in position updates
+		}
+		if !a.Arrived {
+			pending++
+			continue // Skip pending agents
+		}
+		active++
+
+		posX, posY := calculateAgentPosition(&a, ap)
+		pos := AgentPositionDTO{
+			ID:      a.ID,
+			PosX:    posX,
+			PosY:    posY,
+			PosNode: a.PosNode,
+			Walking: a.Walking.Active,
+		}
+		if a.Walking.Active {
+			pos.Progress = a.Walking.Progress
+		}
+		positions = append(positions, pos)
+	}
+
+	return PositionUpdateDTO{
+		NowSec: simEnv.NowSec,
+		Agents: positions,
+		AgentCounts: AgentCountsDTO{
+			Total:   len(simEnv.Agents),
+			Pending: pending,
+			Active:  active,
+			Boarded: boarded,
+			Missed:  missed,
+		},
+		Metrics: MetricsDTO{
+			Episode:          episode,
+			TotalEpisodes:    totalEpisodes,
+			Phase:            phase.String(),
+			Epsilon:          epsilon,
+			EpisodeReturn:    epReturn,
+			Decisions:        decisions,
+			ReplayBufferSize: replaySize,
+			TrainSteps:       trainSteps,
+			AvgLoss:          avgLoss,
+		},
+	}
+}
+
 // BuildStateDTO creates a StateDTO from the current environment state.
 func BuildStateDTO(
 	simEnv *env.Env,
@@ -123,6 +190,7 @@ func BuildEpisodeSummary(
 func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDTO {
 	posX, posY := calculateAgentPosition(a, ap)
 	taskDTO := buildTaskDTO(a, simEnv, ap)
+	walkSpeed := calculateWalkSpeed(a)
 
 	return AgentDTO{
 		ID:           a.ID,
@@ -139,13 +207,15 @@ func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDT
 		Arrived:      a.Arrived,
 		Needs:        buildNeedsDTO(a),
 		Walking: WalkStateDTO{
-			Active:    a.Walking.Active,
-			Path:      a.Walking.Path,
-			PathIdx:   a.Walking.PathIdx,
-			FromNode:  a.Walking.FromNode,
-			ToNode:    a.Walking.ToNode,
-			Progress:  a.Walking.Progress,
-			TotalDist: a.Walking.TotalDist,
+			Active:     a.Walking.Active,
+			Path:       a.Walking.Path,
+			PathIdx:    a.Walking.PathIdx,
+			FromNode:   a.Walking.FromNode,
+			ToNode:     a.Walking.ToNode,
+			Progress:   a.Walking.Progress,
+			TotalDist:  a.Walking.TotalDist,
+			WalkSpeed:  walkSpeed,
+			SegmentLen: a.Walking.SegmentLen,
 		},
 		Task:    taskDTO,
 		Done:    a.Done,
@@ -155,6 +225,12 @@ func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDT
 		PosX:    posX,
 		PosY:    posY,
 	}
+}
+
+// calculateWalkSpeed returns the agent's current walk speed in m/s.
+func calculateWalkSpeed(a *agent.Agent) float32 {
+	baseSpeed := float32(1.6) * a.AgeModifierWalkSpeed()
+	return baseSpeed * (1 - a.Needs.Tired*0.3)
 }
 
 // calculateAgentPosition computes interpolated position for smooth rendering.
@@ -206,7 +282,16 @@ func buildTaskDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) TaskDTO 
 
 	dto.ServiceSec = a.Task.Action.ServiceTimeSec()
 
-	if a.Task.Action.RequiresPOI() && a.Task.TargetNode >= 0 {
+	// Check if task has queue info (POI actions or progress at queue nodes)
+	hasQueue := a.Task.Action.RequiresPOI()
+	if !hasQueue && a.Task.Action == agent.ActProgress && a.Task.TargetNode >= 0 {
+		nodeType := ap.Nodes[a.Task.TargetNode].Type
+		hasQueue = nodeType == airport.NodeCheckin ||
+			nodeType == airport.NodeSecurityEntry ||
+			nodeType == airport.NodeGate
+	}
+
+	if hasQueue && a.Task.TargetNode >= 0 {
 		if q := simEnv.Queues.Get(a.Task.TargetNode); q != nil {
 			dto.QueueLen = q.Len()
 			dto.QueuePos = q.Position(a.ID)

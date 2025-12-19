@@ -29,7 +29,7 @@ func randomNeeds(r *rand.Rand, smokerLevel float32) agent.Needs {
 		Poo:    util.Clamp01(r.Float32() * 0.3),
 		Tired:  util.Clamp01(r.Float32() * 0.4),
 		Social: util.Clamp01(r.Float32() * 0.4),
-		Panic:  util.Clamp01(r.Float32() * 0.2),
+		Panic:  0, // No starting panic - it builds from environment
 		Smoke:  smoke,
 	}
 }

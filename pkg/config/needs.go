@@ -23,6 +23,10 @@ type NeedsCfg struct {
 	SocialGain float32
 	CalmGain   float32
 	SmokeGain  float32
+
+	// Panic auto-reduction when other needs are under control
+	PanicReductionRatePerSec float32 // Rate of panic reduction when calm
+	PanicReductionThreshold  float32 // All needs must be below this for panic to reduce
 }
 
 // DefaultNeedsCfg returns sensible default needs configuration.
@@ -47,6 +51,10 @@ func DefaultNeedsCfg() NeedsCfg {
 		SocialGain: 0.5,
 		CalmGain:   0.6,
 		SmokeGain:  0.8,
+
+		// Panic auto-reduction: if all needs below 40%, panic reduces at 0.3/hour
+		PanicReductionRatePerSec: 0.3 / (60 * 60),
+		PanicReductionThreshold:  0.4,
 	}
 }
 
@@ -102,6 +110,14 @@ func (c NeedsCfg) Validate() error {
 	}
 	if c.SmokeGain < 0 || c.SmokeGain > 1 {
 		return errors.New("SmokeGain must be in range [0, 1]")
+	}
+
+	// Panic reduction validation
+	if c.PanicReductionRatePerSec < 0 {
+		return errors.New("PanicReductionRatePerSec must be non-negative")
+	}
+	if c.PanicReductionThreshold < 0 || c.PanicReductionThreshold > 1 {
+		return errors.New("PanicReductionThreshold must be in range [0, 1]")
 	}
 
 	return nil

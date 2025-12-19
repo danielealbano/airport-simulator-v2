@@ -95,40 +95,16 @@ func GetActionString(a int) string {
 }
 
 // ConvertAirportToDTO converts an airport.Airport to AirportDTO for visualization.
-func ConvertAirportToDTO(ap *airport.Airport) *AirportDTO {
+// Uses configured zone dimensions to ensure zones share exact borders without overlap.
+func ConvertAirportToDTO(ap *airport.Airport, cfg airport.GenerateCfg) *AirportDTO {
 	dto := &AirportDTO{
 		Nodes: make([]NodeDTO, len(ap.Nodes)),
 		Edges: make([]EdgeDTO, 0),
 		Zones: make([]ZoneDTO, 3), // outside, landside, airside
 	}
 
-	// Calculate zone bounds from actual node positions (post-transform)
-	// Index: 0=outside, 1=landside, 2=airside
-	zoneMinX := [3]float32{1e9, 1e9, 1e9}
-	zoneMaxX := [3]float32{-1e9, -1e9, -1e9}
-	zoneMinY := [3]float32{1e9, 1e9, 1e9}
-	zoneMaxY := [3]float32{-1e9, -1e9, -1e9}
-
+	// Convert nodes
 	for i, n := range ap.Nodes {
-		// Map zone to array index: outside(-1)->0, landside(0)->1, airside(1)->2
-		zIdx := int(n.Zone) + 1
-		if zIdx < 0 || zIdx >= 3 {
-			zIdx = 0
-		}
-
-		if n.X < zoneMinX[zIdx] {
-			zoneMinX[zIdx] = n.X
-		}
-		if n.X > zoneMaxX[zIdx] {
-			zoneMaxX[zIdx] = n.X
-		}
-		if n.Y < zoneMinY[zIdx] {
-			zoneMinY[zIdx] = n.Y
-		}
-		if n.Y > zoneMaxY[zIdx] {
-			zoneMaxY[zIdx] = n.Y
-		}
-
 		dto.Nodes[i] = NodeDTO{
 			ID:             n.ID,
 			Zone:           int(n.Zone),
@@ -140,18 +116,64 @@ func ConvertAirportToDTO(ap *airport.Airport) *AirportDTO {
 		}
 	}
 
-	// Set zone bounds with padding
-	zoneNames := []string{"outside", "landside", "airside"}
-	zoneIDs := []int{-1, 0, 1}
-	for z := 0; z < 3; z++ {
-		padding := float32(5)
-		dto.Zones[z] = ZoneDTO{
-			ID:   zoneIDs[z],
-			Name: zoneNames[z],
-			MinX: zoneMinX[z] - padding,
-			MinY: zoneMinY[z] - padding,
-			MaxX: zoneMaxX[z] + padding,
-			MaxY: zoneMaxY[z] + padding,
+	// Calculate total height from max of all zones for consistent rendering
+	totalH := cfg.ZOutH
+	if cfg.Z0H > totalH {
+		totalH = cfg.Z0H
+	}
+	if cfg.Z1H > totalH {
+		totalH = cfg.Z1H
+	}
+
+	// Use configured zone dimensions - zones share exact borders, no overlap
+	// Apply orientation transforms if they were used in generation
+	outsideMinX := float32(0)
+	outsideMaxX := cfg.ZOutW
+	landsideMinX := cfg.ZOutW
+	landsideMaxX := cfg.ZOutW + cfg.Z0W
+	airsideMinX := cfg.ZOutW + cfg.Z0W
+	airsideMaxX := cfg.ZOutW + cfg.Z0W + cfg.Z1W
+	totalW := airsideMaxX
+
+	// Apply transforms to zone bounds
+	if cfg.FlipHorizontal {
+		outsideMinX, outsideMaxX = totalW-outsideMaxX, totalW-outsideMinX
+		landsideMinX, landsideMaxX = totalW-landsideMaxX, totalW-landsideMinX
+		airsideMinX, airsideMaxX = totalW-airsideMaxX, totalW-airsideMinX
+	}
+
+	minY := float32(0)
+	maxY := totalH
+	if cfg.FlipVertical {
+		minY, maxY = totalH-maxY, totalH-minY
+	}
+
+	// Handle SwapXY by swapping dimensions
+	if cfg.SwapXY {
+		dto.Zones[0] = ZoneDTO{
+			ID: -1, Name: "outside",
+			MinX: minY, MinY: outsideMinX, MaxX: maxY, MaxY: outsideMaxX,
+		}
+		dto.Zones[1] = ZoneDTO{
+			ID: 0, Name: "landside",
+			MinX: minY, MinY: landsideMinX, MaxX: maxY, MaxY: landsideMaxX,
+		}
+		dto.Zones[2] = ZoneDTO{
+			ID: 1, Name: "airside",
+			MinX: minY, MinY: airsideMinX, MaxX: maxY, MaxY: airsideMaxX,
+		}
+	} else {
+		dto.Zones[0] = ZoneDTO{
+			ID: -1, Name: "outside",
+			MinX: outsideMinX, MinY: minY, MaxX: outsideMaxX, MaxY: maxY,
+		}
+		dto.Zones[1] = ZoneDTO{
+			ID: 0, Name: "landside",
+			MinX: landsideMinX, MinY: minY, MaxX: landsideMaxX, MaxY: maxY,
+		}
+		dto.Zones[2] = ZoneDTO{
+			ID: 1, Name: "airside",
+			MinX: airsideMinX, MinY: minY, MaxX: airsideMaxX, MaxY: maxY,
 		}
 	}
 

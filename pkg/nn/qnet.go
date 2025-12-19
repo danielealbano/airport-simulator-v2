@@ -17,7 +17,7 @@ type QNet struct {
 }
 
 // NewQNet creates a new Q-network.
-// Architecture: Dense -> Dense -> Dense -> Dense
+// Architecture: Dense(192→384) -> Dense(384→256) -> Dense(256→128) -> Dense(128→14)
 // Input: 24 (self) + 14 actions × 12 dims = 192 floats
 // Output: 14 Q-values (one per action)
 func NewQNet(seed int64) *QNet {
@@ -29,11 +29,11 @@ func NewQNet(seed int64) *QNet {
 	net := nn.NewNetwork(obsSize, 1, 1, 4)
 	net.BatchSize = 1
 
-	// Layer 0: Dense projection
-	net.SetLayer(0, 0, 0, nn.InitDenseLayer(obsSize, 256, nn.ActivationLeakyReLU))
+	// Layer 0: Dense projection (wider for better feature extraction)
+	net.SetLayer(0, 0, 0, nn.InitDenseLayer(obsSize, 384, nn.ActivationLeakyReLU))
 
 	// Layer 1: Dense hidden
-	net.SetLayer(0, 0, 1, nn.InitDenseLayer(256, 256, nn.ActivationLeakyReLU))
+	net.SetLayer(0, 0, 1, nn.InitDenseLayer(384, 256, nn.ActivationLeakyReLU))
 
 	// Layer 2: Dense hidden
 	net.SetLayer(0, 0, 2, nn.InitDenseLayer(256, 128, nn.ActivationLeakyReLU))

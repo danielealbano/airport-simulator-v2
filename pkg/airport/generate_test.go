@@ -221,6 +221,14 @@ func TestMinimumNodeDistance(t *testing.T) {
 			(n1.Type == NodeSecurityExit && n2.Type == NodeSecurityEntry)
 	}
 
+	// Border nodes (entrances, gates) can be closer to nodes in adjacent zones
+	isBorderNode := func(t NodeType) bool {
+		return t == NodeEntrance || t == NodeGate
+	}
+	areCrossZone := func(n1, n2 Node) bool {
+		return n1.Zone != n2.Zone
+	}
+
 	for i, n1 := range ap.Nodes {
 		for j, n2 := range ap.Nodes {
 			if i >= j {
@@ -229,10 +237,18 @@ func TestMinimumNodeDistance(t *testing.T) {
 			if isSecurityPair(n1, n2) {
 				continue // Skip security pairs
 			}
+
 			d := dist(n1, n2)
-			if d < cfg.MinNodeDist*0.9 { // Allow 10% tolerance for edge cases
-				t.Errorf("Nodes %d (%s) and %d (%s) too close: %.2f < %.2f",
-					n1.ID, n1.Type, n2.ID, n2.Type, d, cfg.MinNodeDist)
+			minDist := cfg.MinNodeDist * 0.9 // Allow 10% tolerance
+
+			// Border nodes in different zones can be closer (half distance)
+			if (isBorderNode(n1.Type) || isBorderNode(n2.Type)) && areCrossZone(n1, n2) {
+				minDist = cfg.MinNodeDist * 0.4 // Half distance with tolerance
+			}
+
+			if d < minDist {
+				t.Errorf("Nodes %d (%s, zone %d) and %d (%s, zone %d) too close: %.2f < %.2f",
+					n1.ID, n1.Type, n1.Zone, n2.ID, n2.Type, n2.Zone, d, minDist)
 			}
 		}
 	}

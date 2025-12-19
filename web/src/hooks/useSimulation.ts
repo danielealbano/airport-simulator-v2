@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { AirportDTO, StateDTO, EpisodeMessage, ControlMessage, SettingsDTO } from '../types';
+import type { AirportDTO, StateDTO, EpisodeMessage, ControlMessage, SettingsDTO, PositionUpdateDTO } from '../types';
 
 interface UseSimulationOptions {
   wsUrl?: string;
@@ -87,6 +87,49 @@ export function useSimulation(options: UseSimulationOptions = {}) {
           case 'state':
             setSimState((prev) => ({ ...prev, state: msg.data }));
             break;
+          case 'positions': {
+            // Lightweight position update - merge with existing state
+            const posUpdate = msg.data as PositionUpdateDTO;
+            setSimState((prev) => {
+              if (!prev.state) return prev;
+              
+              // Create a map of position updates by agent ID
+              const posMap = new Map(posUpdate.agents.map(p => [p.id, p]));
+              
+              // Update agent positions in existing state
+              const updatedAgents = prev.state.agents.map(agent => {
+                const pos = posMap.get(agent.id);
+                if (pos) {
+                  return {
+                    ...agent,
+                    posX: pos.x,
+                    posY: pos.y,
+                    posNode: pos.n,
+                    walking: {
+                      ...agent.walking,
+                      active: pos.w,
+                      progress: pos.p ?? agent.walking.progress,
+                    },
+                    done: pos.d ?? agent.done,
+                    boarded: pos.b ?? agent.boarded,
+                  };
+                }
+                return agent;
+              });
+              
+              return {
+                ...prev,
+                state: {
+                  ...prev.state,
+                  nowSec: posUpdate.nowSec,
+                  agents: updatedAgents,
+                  agentCounts: posUpdate.agentCounts,
+                  metrics: posUpdate.metrics,
+                },
+              };
+            });
+            break;
+          }
           case 'airport':
             // Airport changed (start of new episode)
             setSimState((prev) => ({ ...prev, airport: msg.data }));

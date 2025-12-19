@@ -206,6 +206,7 @@ function App() {
               selectedAgentId={selectedAgentId}
               onSelectAgent={setSelectedAgentId}
               showWaypoints={settings.showWaypoints}
+              speed={speedValue}
             />
           </div>
         </div>

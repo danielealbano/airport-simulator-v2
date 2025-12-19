@@ -55,6 +55,8 @@ export interface WalkStateDTO {
   toNode: number;     // Current segment end
   progress: number;   // Progress on current segment
   totalDist: number;
+  walkSpeed: number;  // Current walk speed in m/s
+  segmentLen: number; // Length of current segment in meters
 }
 
 // Agent task
@@ -148,9 +150,29 @@ export interface SettingsDTO {
   showWaypoints: boolean;
 }
 
+// Compact agent position for frequent updates
+export interface AgentPositionDTO {
+  id: number;
+  x: number;   // posX
+  y: number;   // posY
+  n: number;   // posNode
+  w: boolean;  // walking
+  p?: number;  // progress (when walking)
+  d?: boolean; // done
+  b?: boolean; // boarded
+}
+
+// Lightweight position update (sent every 50ms)
+export interface PositionUpdateDTO {
+  nowSec: number;
+  agents: AgentPositionDTO[];
+  agentCounts: AgentCountsDTO;
+  metrics: MetricsDTO;
+}
+
 // WebSocket message types
 export interface WSMessage<T = unknown> {
-  type: 'state' | 'episode' | 'agents' | 'airport' | 'settings';
+  type: 'state' | 'episode' | 'agents' | 'airport' | 'settings' | 'positions';
   data: T;
 }
 

@@ -84,7 +84,7 @@ func TestConvertAirportToDTO(t *testing.T) {
 	cfg.Seed = 42
 	ap := airport.Generate(cfg)
 
-	dto := ConvertAirportToDTO(ap)
+	dto := ConvertAirportToDTO(ap, cfg)
 
 	if dto == nil {
 		t.Fatal("ConvertAirportToDTO returned nil")
@@ -116,6 +116,105 @@ func TestConvertAirportToDTO(t *testing.T) {
 	// Should have edges
 	if len(dto.Edges) == 0 {
 		t.Error("No edges in DTO")
+	}
+}
+
+func TestZonesShareExactBordersNoOverlap(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.Seed = 42
+	ap := airport.Generate(cfg)
+
+	dto := ConvertAirportToDTO(ap, cfg)
+
+	// Zone order: outside(0), landside(1), airside(2)
+	outside := dto.Zones[0]
+	landside := dto.Zones[1]
+	airside := dto.Zones[2]
+
+	// Outside and landside should share exact X border
+	if outside.MaxX != landside.MinX {
+		t.Errorf("Outside maxX (%f) != landside minX (%f), borders should touch exactly",
+			outside.MaxX, landside.MinX)
+	}
+
+	// Landside and airside should share exact X border
+	if landside.MaxX != airside.MinX {
+		t.Errorf("Landside maxX (%f) != airside minX (%f), borders should touch exactly",
+			landside.MaxX, airside.MinX)
+	}
+
+	// All zones should have the same Y range (consistent height)
+	if outside.MinY != landside.MinY || landside.MinY != airside.MinY {
+		t.Errorf("Zones have different minY: outside=%f, landside=%f, airside=%f",
+			outside.MinY, landside.MinY, airside.MinY)
+	}
+	if outside.MaxY != landside.MaxY || landside.MaxY != airside.MaxY {
+		t.Errorf("Zones have different maxY: outside=%f, landside=%f, airside=%f",
+			outside.MaxY, landside.MaxY, airside.MaxY)
+	}
+
+	// Verify zones match config dimensions
+	outsideW := outside.MaxX - outside.MinX
+	landsideW := landside.MaxX - landside.MinX
+	airsideW := airside.MaxX - airside.MinX
+
+	if outsideW != cfg.ZOutW {
+		t.Errorf("Outside width = %f, want %f (from config)", outsideW, cfg.ZOutW)
+	}
+	if landsideW != cfg.Z0W {
+		t.Errorf("Landside width = %f, want %f (from config)", landsideW, cfg.Z0W)
+	}
+	if airsideW != cfg.Z1W {
+		t.Errorf("Airside width = %f, want %f (from config)", airsideW, cfg.Z1W)
+	}
+}
+
+func TestZonesWithTransformsNoOverlap(t *testing.T) {
+	testCases := []struct {
+		name           string
+		flipHorizontal bool
+		flipVertical   bool
+		swapXY         bool
+	}{
+		{"no transforms", false, false, false},
+		{"flip horizontal", true, false, false},
+		{"flip vertical", false, true, false},
+		{"flip both", true, true, false},
+		{"swap XY", false, false, true},
+		{"all transforms", true, true, true},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := airport.DefaultGenerateCfg()
+			cfg.Seed = 42
+			cfg.FlipHorizontal = tc.flipHorizontal
+			cfg.FlipVertical = tc.flipVertical
+			cfg.SwapXY = tc.swapXY
+			ap := airport.Generate(cfg)
+
+			dto := ConvertAirportToDTO(ap, cfg)
+
+			// Check zones don't overlap (regardless of transforms)
+			for i := 0; i < len(dto.Zones); i++ {
+				for j := i + 1; j < len(dto.Zones); j++ {
+					z1 := dto.Zones[i]
+					z2 := dto.Zones[j]
+
+					// Check X overlap: zones overlap if neither is completely to the left/right of the other
+					xOverlap := z1.MaxX > z2.MinX && z2.MaxX > z1.MinX
+					yOverlap := z1.MaxY > z2.MinY && z2.MaxY > z1.MinY
+
+					// Only overlaps if both X and Y overlap (touching is ok, overlapping is not)
+					if xOverlap && yOverlap {
+						t.Errorf("Zones %s and %s overlap: z1=[%f,%f]x[%f,%f], z2=[%f,%f]x[%f,%f]",
+							z1.Name, z2.Name,
+							z1.MinX, z1.MaxX, z1.MinY, z1.MaxY,
+							z2.MinX, z2.MaxX, z2.MinY, z2.MaxY)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -221,5 +320,165 @@ func TestGetZoneString(t *testing.T) {
 		if result != tt.expected {
 			t.Errorf("GetZoneString(%d) = %q, want %q", tt.input, result, tt.expected)
 		}
+	}
+}
+
+func TestBuildTaskDTO_SecurityEntryQueue(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.Seed = 42
+	ap := airport.Generate(cfg)
+
+	weather := env.DefaultWeather()
+	rewCfg := config.DefaultRewardCfg()
+	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+
+	// Find a security entry node
+	secEntries := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeSecurityEntry)
+	if len(secEntries) == 0 {
+		t.Skip("No security entry nodes in test airport")
+	}
+	secEntry := secEntries[0]
+
+	// Set up an agent with a progress task at security entry
+	a := &simEnv.Agents[0]
+	a.Task = agent.Task{
+		Active:       true,
+		Action:       agent.ActProgress,
+		TargetNode:   secEntry,
+		RemainSec:    60,
+		StartedAtSec: 0,
+	}
+
+	// Add agent to queue
+	q := simEnv.Queues.GetOrCreate(secEntry, ap.Nodes[secEntry].Capacity)
+	q.Join(a.ID, 0)
+
+	// Add another agent to queue to test position
+	q.Join(simEnv.Agents[1].ID, 1)
+
+	dto := buildTaskDTO(a, simEnv, ap)
+
+	if dto.QueueLen != 2 {
+		t.Errorf("QueueLen = %d, want 2", dto.QueueLen)
+	}
+	if dto.QueuePos != 0 {
+		t.Errorf("QueuePos = %d, want 0 (front of queue)", dto.QueuePos)
+	}
+}
+
+func TestBuildTaskDTO_CheckinQueue(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.Seed = 42
+	ap := airport.Generate(cfg)
+
+	weather := env.DefaultWeather()
+	rewCfg := config.DefaultRewardCfg()
+	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+
+	// Find a checkin node
+	checkins := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeCheckin)
+	if len(checkins) == 0 {
+		t.Skip("No checkin nodes in test airport")
+	}
+	checkin := checkins[0]
+
+	// Set up an agent with a progress task at checkin
+	a := &simEnv.Agents[0]
+	a.Task = agent.Task{
+		Active:       true,
+		Action:       agent.ActProgress,
+		TargetNode:   checkin,
+		RemainSec:    60,
+		StartedAtSec: 0,
+	}
+
+	// Add agents to queue
+	q := simEnv.Queues.GetOrCreate(checkin, ap.Nodes[checkin].Capacity)
+	q.Join(simEnv.Agents[1].ID, 0) // First in queue
+	q.Join(a.ID, 1)                // Second in queue
+
+	dto := buildTaskDTO(a, simEnv, ap)
+
+	if dto.QueueLen != 2 {
+		t.Errorf("QueueLen = %d, want 2", dto.QueueLen)
+	}
+	if dto.QueuePos != 1 {
+		t.Errorf("QueuePos = %d, want 1 (second in queue)", dto.QueuePos)
+	}
+}
+
+func TestBuildTaskDTO_GateQueue(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.Seed = 42
+	ap := airport.Generate(cfg)
+
+	weather := env.DefaultWeather()
+	rewCfg := config.DefaultRewardCfg()
+	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+
+	// Find a gate node
+	gates := ap.GetNodesByTypeZone(airport.ZoneAirside, airport.NodeGate)
+	if len(gates) == 0 {
+		t.Skip("No gate nodes in test airport")
+	}
+	gate := gates[0]
+
+	// Set up an agent with a progress task at gate
+	a := &simEnv.Agents[0]
+	a.Task = agent.Task{
+		Active:       true,
+		Action:       agent.ActProgress,
+		TargetNode:   gate,
+		RemainSec:    60,
+		StartedAtSec: 0,
+	}
+
+	// Add agent to queue
+	q := simEnv.Queues.GetOrCreate(gate, ap.Nodes[gate].Capacity)
+	q.Join(a.ID, 0)
+
+	dto := buildTaskDTO(a, simEnv, ap)
+
+	if dto.QueueLen != 1 {
+		t.Errorf("QueueLen = %d, want 1", dto.QueueLen)
+	}
+	if dto.QueuePos != 0 {
+		t.Errorf("QueuePos = %d, want 0", dto.QueuePos)
+	}
+}
+
+func TestBuildTaskDTO_NoQueueForWaypoint(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.Seed = 42
+	ap := airport.Generate(cfg)
+
+	weather := env.DefaultWeather()
+	rewCfg := config.DefaultRewardCfg()
+	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+
+	// Find a waypoint node
+	var waypoint int
+	for i, n := range ap.Nodes {
+		if n.Type == airport.NodeWaypoint {
+			waypoint = i
+			break
+		}
+	}
+
+	// Set up an agent with a progress task at waypoint
+	a := &simEnv.Agents[0]
+	a.Task = agent.Task{
+		Active:       true,
+		Action:       agent.ActProgress,
+		TargetNode:   waypoint,
+		RemainSec:    10,
+		StartedAtSec: 0,
+	}
+
+	dto := buildTaskDTO(a, simEnv, ap)
+
+	// Waypoints should not have queue info
+	if dto.QueueLen != 0 {
+		t.Errorf("QueueLen = %d, want 0 (waypoints have no queue)", dto.QueueLen)
 	}
 }

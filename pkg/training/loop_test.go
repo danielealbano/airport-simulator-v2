@@ -118,16 +118,21 @@ func TestGenerateAirport(t *testing.T) {
 		},
 	}
 
-	ap1 := trainer.generateAirport(1)
-	ap2 := trainer.generateAirport(2)
+	ap1, cfg1 := trainer.generateAirport(1)
+	ap2, cfg2 := trainer.generateAirport(2)
 
 	if ap1 == nil || ap2 == nil {
 		t.Fatal("expected airports to be generated")
 	}
 
+	// Config should have dimensions set
+	if cfg1.Z0W != 100 || cfg2.Z0W != 100 {
+		t.Error("config should preserve base dimensions")
+	}
+
 	// Different episodes should produce different airports (different seeds)
 	// but same episode should be reproducible
-	ap1Again := trainer.generateAirport(1)
+	ap1Again, _ := trainer.generateAirport(1)
 	if len(ap1.Nodes) != len(ap1Again.Nodes) {
 		t.Error("same episode should produce same airport")
 	}
@@ -244,33 +249,73 @@ func TestSetVisualization(t *testing.T) {
 	}
 }
 
-func TestGetTicksPerFrame(t *testing.T) {
-	tests := []struct {
-		name      string
-		speedMult *float64
-		hasViz    bool
-		want      int
-	}{
-		{"nil speedMult", nil, false, 1},
-		{"no viz server", ptr(10.0), false, 1},
-		{"speedMult 1.0 with viz", ptr(1.0), true, 1},
-		{"speedMult 10.0 with viz", ptr(10.0), true, 10},
-		{"speedMult 50.0 with viz", ptr(50.0), true, 50},
-		{"speedMult 0.5 with viz", ptr(0.5), true, 1}, // Clamp to minimum 1
-	}
+func TestGetTicksToRun(t *testing.T) {
+	t.Run("nil speedMult returns 1", func(t *testing.T) {
+		trainer := &Trainer{SpeedMult: nil}
+		if got := trainer.getTicksToRun(); got != 1 {
+			t.Errorf("getTicksToRun() = %d, want 1", got)
+		}
+	})
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			trainer := &Trainer{SpeedMult: tt.speedMult}
-			if tt.hasViz {
-				trainer.VizServer = &server.Server{} // Dummy server
+	t.Run("no viz server returns 1", func(t *testing.T) {
+		trainer := &Trainer{SpeedMult: ptr(10.0), VizServer: nil}
+		if got := trainer.getTicksToRun(); got != 1 {
+			t.Errorf("getTicksToRun() = %d, want 1", got)
+		}
+	})
+
+	t.Run("speedMult 1.0 with viz returns 1 each call", func(t *testing.T) {
+		trainer := &Trainer{SpeedMult: ptr(1.0), VizServer: &server.Server{}}
+		for i := 0; i < 5; i++ {
+			if got := trainer.getTicksToRun(); got != 1 {
+				t.Errorf("call %d: getTicksToRun() = %d, want 1", i, got)
 			}
-			got := trainer.getTicksPerFrame()
-			if got != tt.want {
-				t.Errorf("getTicksPerFrame() = %d, want %d", got, tt.want)
+		}
+	})
+
+	t.Run("speedMult 10.0 with viz returns 10 each call", func(t *testing.T) {
+		trainer := &Trainer{SpeedMult: ptr(10.0), VizServer: &server.Server{}}
+		for i := 0; i < 3; i++ {
+			if got := trainer.getTicksToRun(); got != 10 {
+				t.Errorf("call %d: getTicksToRun() = %d, want 10", i, got)
 			}
-		})
-	}
+		}
+	})
+
+	t.Run("speedMult 0.5 with viz accumulates", func(t *testing.T) {
+		trainer := &Trainer{SpeedMult: ptr(0.5), VizServer: &server.Server{}}
+		// 0.5 per frame: should alternate 0, 1, 0, 1...
+		expected := []int{0, 1, 0, 1, 0, 1}
+		for i, want := range expected {
+			if got := trainer.getTicksToRun(); got != want {
+				t.Errorf("call %d: getTicksToRun() = %d, want %d", i, got, want)
+			}
+		}
+	})
+
+	t.Run("speedMult 0.1 with viz accumulates slowly", func(t *testing.T) {
+		trainer := &Trainer{SpeedMult: ptr(0.1), VizServer: &server.Server{}}
+		// 0.1 per frame: over 100 calls, should run ~10 ticks (allowing for float drift)
+		totalTicks := 0
+		for i := 0; i < 100; i++ {
+			totalTicks += trainer.getTicksToRun()
+		}
+		// Allow ±1 for floating point drift
+		if totalTicks < 9 || totalTicks > 11 {
+			t.Errorf("100 calls at 0.1 speed: total ticks = %d, want ~10", totalTicks)
+		}
+	})
+
+	t.Run("speedMult 2.5 with viz returns 2 then 3 alternating", func(t *testing.T) {
+		trainer := &Trainer{SpeedMult: ptr(2.5), VizServer: &server.Server{}}
+		// 2.5 per frame: 2 (accum=0.5), 3 (accum=0), 2, 3...
+		expected := []int{2, 3, 2, 3}
+		for i, want := range expected {
+			if got := trainer.getTicksToRun(); got != want {
+				t.Errorf("call %d: getTicksToRun() = %d, want %d", i, got, want)
+			}
+		}
+	})
 }
 
 func ptr(f float64) *float64 {

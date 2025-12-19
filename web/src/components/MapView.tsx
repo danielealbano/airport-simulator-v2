@@ -1,4 +1,4 @@
-import { useMemo, useCallback } from 'react';
+import { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import type { AirportDTO, AgentDTO, NodeDTO } from '../types';
 
 interface MapViewProps {
@@ -7,7 +7,13 @@ interface MapViewProps {
   selectedAgentId: number | null;
   onSelectAgent: (id: number | null) => void;
   showWaypoints?: boolean;
+  speed?: number; // Speed multiplier for transition calculation
 }
+
+const MIN_ZOOM = 0.5;
+const MAX_ZOOM = 10;
+const ZOOM_STEP = 0.15;
+const PAN_STEP = 30;
 
 const NODE_COLORS: Record<string, string> = {
   waypoint: '#6b7280',
@@ -59,10 +65,23 @@ const ZONE_COLORS: Record<number, { fill: string; stroke: string }> = {
   [1]: { fill: 'rgba(34, 197, 94, 0.2)', stroke: 'rgba(34, 197, 94, 0.6)' },     // airside - green
 };
 
-export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false }: MapViewProps) {
-  const { viewBox, scale, width, height } = useMemo(() => {
+export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false, speed = 1 }: MapViewProps) {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = useState(false);
+  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  // Calculate transition duration based on speed: no transition for speed >= 1
+  const agentTransition = useMemo(() => {
+    if (speed >= 1) return 'none';
+    const durationMs = Math.round(50 / speed);
+    return `cx ${durationMs}ms linear, cy ${durationMs}ms linear`;
+  }, [speed]);
+
+  const { bounds, scale, width, height } = useMemo(() => {
     if (!airport || airport.zones.length === 0) {
-      return { viewBox: '0 0 600 200', scale: 1, width: 600, height: 200 };
+      return { bounds: { minX: 0, minY: 0 }, scale: 1, width: 600, height: 200 };
     }
 
     // Calculate bounds from actual node positions for accuracy
@@ -87,12 +106,119 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
     const h = maxY - minY + padding * 2;
     
     return {
-      viewBox: `${minX - padding} ${minY - padding} ${w} ${h}`,
+      bounds: { minX: minX - padding, minY: minY - padding },
       scale: Math.max(w, h) / 500,
       width: w,
       height: h,
     };
   }, [airport]);
+
+  // Compute viewBox with zoom and pan
+  const viewBox = useMemo(() => {
+    const zoomedW = width / zoom;
+    const zoomedH = height / zoom;
+    const centerX = bounds.minX + width / 2;
+    const centerY = bounds.minY + height / 2;
+    const viewX = centerX - zoomedW / 2 + pan.x;
+    const viewY = centerY - zoomedH / 2 + pan.y;
+    return `${viewX} ${viewY} ${zoomedW} ${zoomedH}`;
+  }, [bounds, width, height, zoom, pan]);
+
+  // Zoom handlers
+  const handleZoomIn = useCallback(() => {
+    setZoom(z => Math.min(z * (1 + ZOOM_STEP), MAX_ZOOM));
+  }, []);
+
+  const handleZoomOut = useCallback(() => {
+    setZoom(z => Math.max(z * (1 - ZOOM_STEP), MIN_ZOOM));
+  }, []);
+
+  const handleResetView = useCallback(() => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+  }, []);
+
+  // Wheel zoom
+  const handleWheel = useCallback((e: React.WheelEvent) => {
+    e.preventDefault();
+    const delta = e.deltaY > 0 ? (1 - ZOOM_STEP) : (1 + ZOOM_STEP);
+    setZoom(z => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z * delta)));
+  }, []);
+
+  // Mouse drag for panning
+  const handleMouseDown = useCallback((e: React.MouseEvent) => {
+    if (e.button !== 0) return;
+    setIsDragging(true);
+    setDragStart({ x: e.clientX, y: e.clientY });
+  }, []);
+
+  const handleMouseMove = useCallback((e: React.MouseEvent) => {
+    if (!isDragging) return;
+    const container = containerRef.current;
+    if (!container) return;
+    
+    const rect = container.getBoundingClientRect();
+    const scaleX = (width / zoom) / rect.width;
+    const scaleY = (height / zoom) / rect.height;
+    
+    const dx = (dragStart.x - e.clientX) * scaleX;
+    const dy = (dragStart.y - e.clientY) * scaleY;
+    
+    setPan(p => ({ x: p.x + dx, y: p.y + dy }));
+    setDragStart({ x: e.clientX, y: e.clientY });
+  }, [isDragging, dragStart, width, height, zoom]);
+
+  const handleMouseUp = useCallback(() => {
+    setIsDragging(false);
+  }, []);
+
+  // Keyboard controls
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Ignore if focus is in an input
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      
+      const panAmount = PAN_STEP / zoom;
+      
+      switch (e.key) {
+        case '+':
+        case '=':
+          e.preventDefault();
+          handleZoomIn();
+          break;
+        case '-':
+        case '_':
+          e.preventDefault();
+          handleZoomOut();
+          break;
+        case 'ArrowUp':
+          e.preventDefault();
+          setPan(p => ({ ...p, y: p.y - panAmount }));
+          break;
+        case 'ArrowDown':
+          e.preventDefault();
+          setPan(p => ({ ...p, y: p.y + panAmount }));
+          break;
+        case 'ArrowLeft':
+          e.preventDefault();
+          setPan(p => ({ ...p, x: p.x - panAmount }));
+          break;
+        case 'ArrowRight':
+          e.preventDefault();
+          setPan(p => ({ ...p, x: p.x + panAmount }));
+          break;
+        case '0':
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            handleResetView();
+          }
+          break;
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [zoom, handleZoomIn, handleZoomOut, handleResetView]);
 
   const getAgentColor = useCallback((agent: AgentDTO) => {
     if (agent.boarded) return '#22c55e';
@@ -124,20 +250,51 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
     );
   }
 
-  // Calculate aspect ratio for proper scaling
-  const aspectRatio = width / height;
-
   return (
-    <div className="w-full h-full flex items-center justify-center overflow-hidden">
+    <div 
+      ref={containerRef}
+      className="w-full h-full flex items-center justify-center overflow-hidden relative select-none"
+      onWheel={handleWheel}
+      onMouseDown={handleMouseDown}
+      onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onMouseLeave={handleMouseUp}
+      style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
+    >
+      {/* Zoom controls */}
+      <div className="absolute top-2 right-2 z-10 flex flex-col gap-1">
+        <button
+          onClick={handleZoomIn}
+          className="w-8 h-8 bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] font-bold text-lg flex items-center justify-center transition-colors"
+          title="Zoom in (+)"
+        >
+          +
+        </button>
+        <button
+          onClick={handleZoomOut}
+          className="w-8 h-8 bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] font-bold text-lg flex items-center justify-center transition-colors"
+          title="Zoom out (-)"
+        >
+          −
+        </button>
+        <button
+          onClick={handleResetView}
+          className="w-8 h-8 bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)] border border-[var(--border-color)] rounded text-[var(--text-primary)] text-xs flex items-center justify-center transition-colors"
+          title="Reset view (Ctrl+0)"
+        >
+          ⌂
+        </button>
+      </div>
+
+      {/* Zoom level indicator */}
+      <div className="absolute bottom-2 right-2 z-10 text-xs text-[var(--text-secondary)] bg-[var(--bg-secondary)]/80 px-2 py-1 rounded border border-[var(--border-color)]">
+        {Math.round(zoom * 100)}%
+      </div>
+
       <svg
         viewBox={viewBox}
         preserveAspectRatio="xMidYMid meet"
-        className="max-w-full max-h-full"
-        style={{
-          aspectRatio: `${width} / ${height}`,
-          width: aspectRatio >= 1 ? '100%' : 'auto',
-          height: aspectRatio < 1 ? '100%' : 'auto',
-        }}
+        className="w-full h-full"
       >
       {/* Zone backgrounds - skip invalid bounds */}
       {airport.zones.map((zone) => {
@@ -296,9 +453,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
               strokeWidth={isSelected ? 1.5 : 0}
               className="agent-dot"
               opacity={agent.done ? 0.4 : 1}
-              style={{
-                transition: 'cx 50ms linear, cy 50ms linear',
-              }}
+              style={{ transition: agentTransition }}
             />
             {isSelected && (
               <circle
@@ -309,9 +464,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
                 stroke={color}
                 strokeWidth={0.5}
                 opacity={0.5}
-                style={{
-                  transition: 'cx 50ms linear, cy 50ms linear',
-                }}
+                style={{ transition: agentTransition }}
               />
             )}
           </g>

@@ -258,13 +258,15 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
         </div>
         
         {/* Queue & Time Breakdown */}
-        {agent.task.active && agent.task.serviceSec > 0 && (
+        {agent.task.active && (agent.task.serviceSec > 0 || agent.task.queueLen > 0) && (
           <div className="mt-3 pt-3 border-t border-[var(--border-color)]">
             <div className="grid grid-cols-2 gap-2 text-xs">
-              <div>
-                <span className="text-[var(--text-secondary)]">Service time:</span>
-                <div className="font-mono">{formatTime(agent.task.serviceSec)}</div>
-              </div>
+              {agent.task.serviceSec > 0 && (
+                <div>
+                  <span className="text-[var(--text-secondary)]">Service time:</span>
+                  <div className="font-mono">{formatTime(agent.task.serviceSec)}</div>
+                </div>
+              )}
               {agent.task.queueLen > 0 && (
                 <>
                   <div>
@@ -305,7 +307,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
                   </div>
                 </>
               )}
-              {agent.task.queueLen === 0 && (
+              {agent.task.queueLen === 0 && agent.task.serviceSec > 0 && (
                 <div>
                   <span className="text-[var(--text-secondary)]">Queue:</span>
                   <div className="text-green-400">No wait</div>

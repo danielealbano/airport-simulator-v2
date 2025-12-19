@@ -242,5 +242,17 @@ func (a *Agent) IsInQueue() bool {
 	return a.InQueueNode >= 0
 }
 
+// HasCriticalNeed returns true if any need is at 100% (maxed out) or panic >= 90%.
+// Used to prevent boarding until needs are addressed.
+func (a *Agent) HasCriticalNeed() bool {
+	return a.Needs.Hunger >= 1.0 ||
+		a.Needs.Thirst >= 1.0 ||
+		a.Needs.Pee >= 1.0 ||
+		a.Needs.Poo >= 1.0 ||
+		a.Needs.Tired >= 1.0 ||
+		a.Needs.Social >= 1.0 ||
+		a.Needs.Panic >= 0.9 // Panic blocks boarding at 90%
+}
+
 // QueueDecisionInterval is the number of ticks between queue abandonment decisions.
 const QueueDecisionInterval = 5

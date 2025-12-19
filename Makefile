@@ -40,7 +40,7 @@ train: build-backend
 
 # Training with visualization enabled
 train-viz: build
-	./dist/train --episodes=200 --agents=64 --out=./runs/viz --viz --viz-port=8080 --walk-path
+	./dist/train --episodes=500 --agents=128 --eps-decay-episodes=400 --replay=40000 --batch=128 --out=./runs/viz --viz --viz-port=8080 --walk-path
 
 # Quick training with visualization
 train-quick-viz: build
@@ -48,7 +48,7 @@ train-quick-viz: build
 
 # Resume training from last checkpoint with visualization
 resume-viz: build
-	./dist/train --resume --episodes=200 --agents=64 --out=./runs/viz --viz --viz-port=8080 --walk-path
+	./dist/train --resume --episodes=500 --agents=128 --eps-decay-episodes=400 --replay=40000 --batch=128 --out=./runs/viz --viz --viz-port=8080 --walk-path
 
 # Resume training from last checkpoint (no visualization)
 resume: build-backend

@@ -51,13 +51,15 @@ type NeedsDTO struct {
 
 // WalkStateDTO represents agent walking state.
 type WalkStateDTO struct {
-	Active    bool    `json:"active"`
-	Path      []int   `json:"path,omitempty"` // Full path when walk-path mode
-	PathIdx   int     `json:"pathIdx"`        // Current index in path
-	FromNode  int     `json:"fromNode"`       // Current segment start
-	ToNode    int     `json:"toNode"`         // Current segment end
-	Progress  float32 `json:"progress"`       // Progress on current segment
-	TotalDist float32 `json:"totalDist"`
+	Active     bool    `json:"active"`
+	Path       []int   `json:"path,omitempty"` // Full path when walk-path mode
+	PathIdx    int     `json:"pathIdx"`        // Current index in path
+	FromNode   int     `json:"fromNode"`       // Current segment start
+	ToNode     int     `json:"toNode"`         // Current segment end
+	Progress   float32 `json:"progress"`       // Progress on current segment
+	TotalDist  float32 `json:"totalDist"`
+	WalkSpeed  float32 `json:"walkSpeed"`  // Current walk speed in m/s
+	SegmentLen float32 `json:"segmentLen"` // Length of current segment in meters
 }
 
 // TaskDTO represents an ongoing task.
@@ -171,4 +173,24 @@ type EpisodeSummaryDTO struct {
 type SettingsDTO struct {
 	WalkPath      bool `json:"walkPath"`
 	ShowWaypoints bool `json:"showWaypoints"`
+}
+
+// AgentPositionDTO is a compact representation for frequent position updates.
+type AgentPositionDTO struct {
+	ID       int     `json:"id"`
+	PosX     float32 `json:"x"`
+	PosY     float32 `json:"y"`
+	PosNode  int     `json:"n"`
+	Walking  bool    `json:"w"`
+	Progress float32 `json:"p,omitempty"` // Walking progress
+	Done     bool    `json:"d,omitempty"`
+	Boarded  bool    `json:"b,omitempty"`
+}
+
+// PositionUpdateDTO is a lightweight state update sent frequently.
+type PositionUpdateDTO struct {
+	NowSec      float32            `json:"nowSec"`
+	Agents      []AgentPositionDTO `json:"agents"`
+	AgentCounts AgentCountsDTO     `json:"agentCounts"`
+	Metrics     MetricsDTO         `json:"metrics"`
 }

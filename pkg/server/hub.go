@@ -110,6 +110,14 @@ func (h *Hub) BroadcastState(state StateDTO) {
 	})
 }
 
+// BroadcastPositions sends a lightweight position update to all clients.
+func (h *Hub) BroadcastPositions(update PositionUpdateDTO) {
+	h.Broadcast(WSMessage{
+		Type: "positions",
+		Data: update,
+	})
+}
+
 // BroadcastEpisode sends episode completion event with stats and final agent states.
 func (h *Hub) BroadcastEpisode(summary EpisodeSummaryDTO) {
 	h.Broadcast(WSMessage{

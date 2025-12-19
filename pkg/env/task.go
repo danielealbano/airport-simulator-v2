@@ -173,7 +173,8 @@ func (e *Env) checkStageProgress(a *agent.Agent, nodeID int) float32 {
 	case agent.StageToGate:
 		if nType == airport.NodeGate {
 			// Boarding gate check: can only board within 30 min of departure
-			if e.NowSec >= a.DepartAtSec-BoardingWindowSec {
+			// Also prevent boarding if any need is at 100% (must address needs first)
+			if e.NowSec >= a.DepartAtSec-BoardingWindowSec && !a.HasCriticalNeed() {
 				a.Stage = agent.StageDone
 				a.Boarded = true
 				a.Done = true

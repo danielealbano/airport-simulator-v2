@@ -78,8 +78,11 @@ func (t *Trainer) Run(episodes int, phase agent.CurriculumPhase) {
 func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult {
 	totalEp := t.StartEpisode + ep
 
+	// Reset tick accumulator for new episode
+	t.tickAccum = 0
+
 	// Generate airport with random orientation
-	ap := t.generateAirport(totalEp)
+	ap, apCfg := t.generateAirport(totalEp)
 
 	// Create environment
 	weather := env.DefaultWeather()
@@ -91,7 +94,7 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 
 	// Broadcast airport to visualization
 	if t.VizServer != nil {
-		airportDTO := server.ConvertAirportToDTO(ap)
+		airportDTO := server.ConvertAirportToDTO(ap, apCfg)
 		t.VizServer.SetAirport(airportDTO)
 		t.VizServer.GetHub().BroadcastAirport(airportDTO)
 		t.VizServer.GetHub().BroadcastSettings(t.VizServer.GetSettings())
@@ -135,9 +138,11 @@ func (t *Trainer) runSimulationLoop(
 	epDecisions := 0
 	episodeLosses := make([]float32, 0)
 
-	// Visualization throttling
-	lastVizUpdate := time.Now()
-	vizUpdateInterval := time.Millisecond * 50
+	// Visualization throttling: position updates every 50ms, full state every 500ms
+	lastPositionUpdate := time.Now()
+	lastFullUpdate := time.Now()
+	positionUpdateInterval := time.Millisecond * 50
+	fullUpdateInterval := time.Millisecond * 500
 	lastTickTime := time.Now()
 
 	for simEnv.NowSec < maxT {
@@ -145,8 +150,8 @@ func (t *Trainer) runSimulationLoop(
 		t.handlePause(&lastTickTime)
 
 		// Run multiple ticks based on speed multiplier (for faster training with viz)
-		ticksPerFrame := t.getTicksPerFrame()
-		for tick := 0; tick < ticksPerFrame; tick++ {
+		ticksToRun := t.getTicksToRun()
+		for tick := 0; tick < ticksToRun; tick++ {
 			// Tick environment with consistent dt
 			simEnv.Tick(dt, t.NeedsCfg)
 
@@ -170,6 +175,33 @@ func (t *Trainer) runSimulationLoop(
 			if loss, trained := t.maybeTrainStep(); trained {
 				episodeLosses = append(episodeLosses, loss)
 			}
+
+			// Broadcast updates mid-batch if enough time has passed
+			if t.VizServer != nil {
+				now := time.Now()
+				avgLoss := computeAvgLoss(episodeLosses)
+
+				// Full state update (every 500ms)
+				if now.Sub(lastFullUpdate) >= fullUpdateInterval {
+					state := server.BuildStateDTO(
+						simEnv, ap, totalEp, t.StartEpisode+t.TrainCfg.Episodes,
+						phase, eps, epReturn, epDecisions,
+						t.Replay.Len(), t.GlobalTrainSteps, float32(t.TrainCfg.MaxSimSec), avgLoss,
+					)
+					t.VizServer.GetHub().BroadcastState(state)
+					lastFullUpdate = now
+					lastPositionUpdate = now // Reset position timer too
+				} else if now.Sub(lastPositionUpdate) >= positionUpdateInterval {
+					// Lightweight position update (every 50ms)
+					posUpdate := server.BuildPositionUpdateDTO(
+						simEnv, ap, totalEp, t.StartEpisode+t.TrainCfg.Episodes,
+						phase, eps, epReturn, epDecisions,
+						t.Replay.Len(), t.GlobalTrainSteps, avgLoss,
+					)
+					t.VizServer.GetHub().BroadcastPositions(posUpdate)
+					lastPositionUpdate = now
+				}
+			}
 		}
 
 		if simEnv.AllDone() {
@@ -178,18 +210,6 @@ func (t *Trainer) runSimulationLoop(
 
 		// Real-time pacing for visualization (only delay between frames, not between ticks)
 		t.handleVizPacing(&lastTickTime)
-
-		// Broadcast state
-		if t.VizServer != nil && time.Since(lastVizUpdate) >= vizUpdateInterval {
-			avgLoss := computeAvgLoss(episodeLosses)
-			state := server.BuildStateDTO(
-				simEnv, ap, totalEp, t.StartEpisode+t.TrainCfg.Episodes,
-				phase, eps, epReturn, epDecisions,
-				t.Replay.Len(), t.GlobalTrainSteps, float32(t.TrainCfg.MaxSimSec), avgLoss,
-			)
-			t.VizServer.GetHub().BroadcastState(state)
-			lastVizUpdate = time.Now()
-		}
 	}
 
 	return epReturn, epDecisions, episodeLosses
@@ -446,9 +466,10 @@ func (t *Trainer) maybeTrainStep() (float32, bool) {
 	if t.Replay.Len() < t.TrainCfg.Warmup {
 		return 0, false
 	}
-	if t.GlobalDecisions%t.TrainCfg.TrainEvery != 0 {
+	if t.GlobalDecisions-t.LastTrainDecision < t.TrainCfg.TrainEvery {
 		return 0, false
 	}
+	t.LastTrainDecision = t.GlobalDecisions
 
 	batch := t.Replay.Sample(t.TrainCfg.BatchSize)
 	trainCfg := nn.TrainConfig{
@@ -474,7 +495,8 @@ func (t *Trainer) maybeTrainStep() (float32, bool) {
 }
 
 // generateAirport creates an airport with random orientation for the episode.
-func (t *Trainer) generateAirport(totalEp int) *airport.Airport {
+// Returns both the airport and the config used (with transforms applied).
+func (t *Trainer) generateAirport(totalEp int) (*airport.Airport, airport.GenerateCfg) {
 	orientRng := rand.New(rand.NewSource(t.seed + int64(totalEp*77777)))
 	flipH := orientRng.Float32() < 0.5
 	flipV := orientRng.Float32() < 0.5
@@ -486,7 +508,7 @@ func (t *Trainer) generateAirport(totalEp int) *airport.Airport {
 	cfg.FlipVertical = flipV
 	cfg.SwapXY = swapXY
 
-	return airport.Generate(cfg)
+	return airport.Generate(cfg), cfg
 }
 
 // calculateEpsilon computes epsilon for exploration.
@@ -522,16 +544,16 @@ func (t *Trainer) handleVizPacing(lastTickTime *time.Time) {
 	*lastTickTime = time.Now()
 }
 
-// getTicksPerFrame returns how many simulation ticks to run per visualization frame.
+// getTicksToRun returns how many simulation ticks to run this frame.
+// Uses an accumulator to support fractional speeds (< 1.0).
 // When no viz, returns 1. With viz, uses speed multiplier.
-func (t *Trainer) getTicksPerFrame() int {
+func (t *Trainer) getTicksToRun() int {
 	if t.SpeedMult == nil || t.VizServer == nil {
 		return 1
 	}
-	ticks := int(*t.SpeedMult)
-	if ticks < 1 {
-		ticks = 1
-	}
+	t.tickAccum += *t.SpeedMult
+	ticks := int(t.tickAccum)
+	t.tickAccum -= float64(ticks) // keep fractional part
 	return ticks
 }
 
@@ -587,4 +609,3 @@ func computeAvgLoss(losses []float32) float32 {
 	}
 	return sum / float32(len(losses))
 }
-

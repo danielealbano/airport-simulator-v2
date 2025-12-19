@@ -5,25 +5,23 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/config"
 )
 
-// Critical threshold and penalty constants for needs.
-const (
-	criticalThreshold   = float32(0.85)
-	criticalPenaltyBase = float32(0.5)
-)
-
-// progressivePenalty applies quadratic scaling to make high needs more punishing.
-// At 100%: 2x, at 50%: 0.75x multiplier.
-func progressivePenalty(needValue float32) float32 {
-	return needValue * (1 + needValue)
+// thresholdPenalty returns penalty only when need exceeds threshold.
+// Uses linear scaling above threshold: (needValue - threshold) * rate.
+func thresholdPenalty(needValue, threshold, rate float32) float32 {
+	if needValue <= threshold {
+		return 0
+	}
+	excess := needValue - threshold
+	return rate * excess
 }
 
-// criticalPenalty returns extra penalty when need exceeds threshold.
+// criticalPenalty returns extra quadratic penalty when need is dangerously high.
 func criticalPenalty(needValue, threshold, penalty float32) float32 {
-	if needValue >= threshold {
-		excess := (needValue - threshold) / (1 - threshold)
-		return penalty * excess * excess
+	if needValue < threshold {
+		return 0
 	}
-	return 0
+	excess := (needValue - threshold) / (1 - threshold)
+	return penalty * excess * excess
 }
 
 // RewardTick computes the per-tick reward for an agent.
@@ -37,22 +35,22 @@ func (e *Env) RewardTick(a *agent.Agent, cfg config.RewardCfg, dt float32, phase
 
 	// Only apply needs shaping in full phase
 	if phase == agent.PhaseFull {
-		// Progressive penalties - high needs hurt more (quadratic scaling)
-		r -= cfg.NeedPenaltyHunger * progressivePenalty(a.Needs.Hunger) * dt
-		r -= cfg.NeedPenaltyThirst * progressivePenalty(a.Needs.Thirst) * dt
-		r -= cfg.NeedPenaltyPee * progressivePenalty(a.Needs.Pee) * dt
-		r -= cfg.NeedPenaltyPoo * progressivePenalty(a.Needs.Poo) * dt
-		r -= cfg.NeedPenaltyTired * progressivePenalty(a.Needs.Tired) * dt
-		r -= cfg.NeedPenaltySocial * progressivePenalty(a.Needs.Social) * dt
-		r -= cfg.NeedPenaltyPanic * progressivePenalty(a.Needs.Panic) * dt
+		// Threshold-based penalties: only penalize when need exceeds threshold
+		r -= thresholdPenalty(a.Needs.Hunger, cfg.NeedThresholdHunger, cfg.NeedPenaltyHunger) * dt
+		r -= thresholdPenalty(a.Needs.Thirst, cfg.NeedThresholdThirst, cfg.NeedPenaltyThirst) * dt
+		r -= thresholdPenalty(a.Needs.Pee, cfg.NeedThresholdPee, cfg.NeedPenaltyPee) * dt
+		r -= thresholdPenalty(a.Needs.Poo, cfg.NeedThresholdPoo, cfg.NeedPenaltyPoo) * dt
+		r -= thresholdPenalty(a.Needs.Tired, cfg.NeedThresholdTired, cfg.NeedPenaltyTired) * dt
+		r -= thresholdPenalty(a.Needs.Social, cfg.NeedThresholdSocial, cfg.NeedPenaltySocial) * dt
+		r -= thresholdPenalty(a.Needs.Panic, cfg.NeedThresholdPanic, cfg.NeedPenaltyPanic) * dt
 
-		// Critical threshold penalties (instant punishment for letting needs get too high)
-		r -= criticalPenalty(a.Needs.Hunger, criticalThreshold, criticalPenaltyBase) * dt
-		r -= criticalPenalty(a.Needs.Thirst, criticalThreshold, criticalPenaltyBase) * dt
-		r -= criticalPenalty(a.Needs.Pee, criticalThreshold, criticalPenaltyBase*1.5) * dt // Pee is urgent
-		r -= criticalPenalty(a.Needs.Poo, criticalThreshold, criticalPenaltyBase*2.0) * dt // Poo is more urgent
-		r -= criticalPenalty(a.Needs.Tired, criticalThreshold, criticalPenaltyBase*0.5) * dt
-		r -= criticalPenalty(a.Needs.Panic, criticalThreshold, criticalPenaltyBase*2.0) * dt // Panic is bad
+		// Critical penalties: extra punishment for dangerously high needs (>85%)
+		r -= criticalPenalty(a.Needs.Hunger, cfg.CriticalThreshold, cfg.CriticalPenaltyBase) * dt
+		r -= criticalPenalty(a.Needs.Thirst, cfg.CriticalThreshold, cfg.CriticalPenaltyBase) * dt
+		r -= criticalPenalty(a.Needs.Pee, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*1.5) * dt
+		r -= criticalPenalty(a.Needs.Poo, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*2.0) * dt
+		r -= criticalPenalty(a.Needs.Tired, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*0.5) * dt
+		r -= criticalPenalty(a.Needs.Panic, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*2.0) * dt
 	}
 
 	return r

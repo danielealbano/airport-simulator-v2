@@ -24,9 +24,10 @@ type Trainer struct {
 	AirportCfg airport.GenerateCfg
 
 	// State
-	GlobalDecisions  int
-	GlobalTrainSteps int
-	StartEpisode     int
+	GlobalDecisions   int
+	GlobalTrainSteps  int
+	LastTrainDecision int
+	StartEpisode      int
 
 	// Visualization (optional)
 	VizServer *server.Server
@@ -37,6 +38,7 @@ type Trainer struct {
 	tmpTargetPath string
 	outDir        string
 	seed          int64
+	tickAccum     float64 // accumulator for fractional ticks per frame
 }
 
 // TrainerCfg holds training-specific configuration.

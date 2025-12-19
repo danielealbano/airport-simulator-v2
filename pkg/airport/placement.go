@@ -12,6 +12,11 @@ func isCriticalType(t NodeType) bool {
 	return t == NodeCheckin || t == NodeSecurityEntry || t == NodeSecurityExit || t == NodeGate
 }
 
+// isBorderNode returns true if the node type is placed on zone borders.
+func isBorderNode(t NodeType) bool {
+	return t == NodeEntrance || t == NodeGate
+}
+
 // placementHelper manages spaced node placement.
 type placementHelper struct {
 	cfg   GenerateCfg
@@ -41,15 +46,27 @@ func (p *placementHelper) findSpacedPosition(z Zone, t NodeType, maxAttempts int
 	return 0, 0, false
 }
 
+// zoneEdgeMargin is the minimum margin from zone edges to prevent nodes from being on exact boundaries.
+const zoneEdgeMargin float32 = 2.0
+
 // randPosInZone returns a random position within a zone.
+// Keeps a small margin from zone edges to prevent nodes from being on exact boundaries,
+// ensuring zone visualizations don't overlap when nodes are near borders.
 func (p *placementHelper) randPosInZone(z Zone) (float32, float32) {
+	m := zoneEdgeMargin
 	switch z {
 	case ZoneOutside:
-		return p.rng.Float32() * p.cfg.ZOutW, p.rng.Float32() * p.cfg.ZOutH
+		w := p.cfg.ZOutW - 2*m
+		h := p.cfg.ZOutH - 2*m
+		return m + p.rng.Float32()*w, m + p.rng.Float32()*h
 	case ZoneLandside:
-		return p.cfg.ZOutW + (p.rng.Float32() * p.cfg.Z0W), p.rng.Float32() * p.cfg.Z0H
+		w := p.cfg.Z0W - 2*m
+		h := p.cfg.Z0H - 2*m
+		return p.cfg.ZOutW + m + p.rng.Float32()*w, m + p.rng.Float32()*h
 	case ZoneAirside:
-		return p.cfg.ZOutW + p.cfg.Z0W + (p.rng.Float32() * p.cfg.Z1W), p.rng.Float32() * p.cfg.Z1H
+		w := p.cfg.Z1W - 2*m
+		h := p.cfg.Z1H - 2*m
+		return p.cfg.ZOutW + p.cfg.Z0W + m + p.rng.Float32()*w, m + p.rng.Float32()*h
 	default:
 		return 0, 0
 	}
@@ -62,6 +79,16 @@ func (p *placementHelper) isValidPosition(x, y float32, nodeType NodeType) bool 
 
 		// Security exit is allowed to be close to security entry (they're a pair)
 		if nodeType == NodeSecurityExit && n.Type == NodeSecurityEntry {
+			continue
+		}
+
+		// Border nodes (entrances, gates) can be closer to nodes in adjacent zones
+		// since they're intentionally placed on zone boundaries
+		if isBorderNode(nodeType) && n.Zone != p.nodeZone(nodeType, x) {
+			// Allow half the minimum distance for cross-zone proximity
+			if d < p.cfg.MinNodeDist/2 {
+				return false
+			}
 			continue
 		}
 
@@ -83,6 +110,26 @@ func (p *placementHelper) isValidPosition(x, y float32, nodeType NodeType) bool 
 		}
 	}
 	return true
+}
+
+// nodeZone determines which zone a node at position x would belong to based on its type.
+func (p *placementHelper) nodeZone(nodeType NodeType, x float32) Zone {
+	// Entrances are in landside even when on the border
+	if nodeType == NodeEntrance {
+		return ZoneLandside
+	}
+	// Gates are in airside
+	if nodeType == NodeGate {
+		return ZoneAirside
+	}
+	// Default zone detection by X position
+	if x < p.cfg.ZOutW {
+		return ZoneOutside
+	}
+	if x < p.cfg.ZOutW+p.cfg.Z0W {
+		return ZoneLandside
+	}
+	return ZoneAirside
 }
 
 // distXY returns distance between two points.

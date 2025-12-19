@@ -187,11 +187,27 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 	}
 
 	if blockedNeed != agent.NeedIdxPanic {
+		// Crowd panic: being in crowded areas is mildly stressful
+		// Scale by 100 instead of 10 (10x less sensitive)
 		localOcc := float32(e.Queues.Occupancy(a.PosNode))
-		crowdPanic := cfg.PanicRatePerSec * dt * util.Clamp01(localOcc/10.0)
+		crowdPanic := cfg.PanicRatePerSec * dt * util.Clamp01(localOcc/100.0)
 
-		timeLeft := (a.DepartAtSec - e.NowSec) / a.DepartAtSec
-		timePanic := cfg.PanicRatePerSec * dt * (1 - util.Clamp01(timeLeft)) * 0.5
+		// Urgency panic: close to boarding time increases panic
+		// Airside: panic if < 10 min, Landside: panic if < 20 min
+		urgencyPanic := float32(0)
+		timeToDepart := a.DepartAtSec - e.NowSec
+		const (
+			airsideUrgencyThreshold  = 10 * 60 // 10 minutes
+			landsideUrgencyThreshold = 20 * 60 // 20 minutes
+		)
+		if a.Zone == airport.ZoneAirside && timeToDepart < airsideUrgencyThreshold {
+			// Panic increases as time runs out (0 at threshold, max at 0 time)
+			urgency := 1 - (timeToDepart / airsideUrgencyThreshold)
+			urgencyPanic = cfg.PanicRatePerSec * dt * urgency * 0.8 // Reduced from 8x
+		} else if (a.Zone == airport.ZoneLandside || a.Zone == airport.ZoneOutside) && timeToDepart < landsideUrgencyThreshold {
+			urgency := 1 - (timeToDepart / landsideUrgencyThreshold)
+			urgencyPanic = cfg.PanicRatePerSec * dt * urgency * 1.2 // Reduced from 12x
+		}
 
 		// Critical needs cascade into panic
 		const critThreshold = float32(0.85)
@@ -212,8 +228,23 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 			panicFromNeeds += (a.Needs.Tired - critThreshold) * 0.3
 		}
 
-		totalPanic := (crowdPanic + timePanic + panicFromNeeds*dt) * panicMod
-		a.Needs.Panic = util.Clamp01(a.Needs.Panic + totalPanic)
+		totalPanic := (crowdPanic + urgencyPanic + panicFromNeeds*dt) * panicMod
+
+		// Panic reduction: if all other needs are below threshold, panic can reduce
+		allNeedsLow := a.Needs.Hunger < cfg.PanicReductionThreshold &&
+			a.Needs.Thirst < cfg.PanicReductionThreshold &&
+			a.Needs.Pee < cfg.PanicReductionThreshold &&
+			a.Needs.Poo < cfg.PanicReductionThreshold &&
+			a.Needs.Tired < cfg.PanicReductionThreshold &&
+			a.Needs.Social < cfg.PanicReductionThreshold
+
+		if allNeedsLow && totalPanic < cfg.PanicReductionRatePerSec*dt {
+			// Net reduction when calm
+			panicChange := totalPanic - cfg.PanicReductionRatePerSec*dt
+			a.Needs.Panic = util.Clamp01(a.Needs.Panic + panicChange)
+		} else {
+			a.Needs.Panic = util.Clamp01(a.Needs.Panic + totalPanic)
+		}
 	}
 }
 
