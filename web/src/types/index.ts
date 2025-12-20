@@ -71,6 +71,15 @@ export interface TaskDTO {
   queueWaitSec: number;   // Estimated wait time for queue
 }
 
+// Timeline entry for completed actions
+export interface TimelineEntryDTO {
+  action: string;
+  startSec: number;
+  durationSec: number;
+  targetNode: number;
+  needsAfter: NeedsDTO;
+}
+
 // Agent data
 export interface AgentDTO {
   id: number;
@@ -95,6 +104,7 @@ export interface AgentDTO {
   score: number;
   posX: number;
   posY: number;
+  timeline?: TimelineEntryDTO[];
 }
 
 // Weather conditions

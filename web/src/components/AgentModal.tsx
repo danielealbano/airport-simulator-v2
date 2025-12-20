@@ -1,4 +1,5 @@
 import type { AgentDTO } from '../types';
+import { AgentTimeline } from './AgentTimeline';
 
 interface AgentModalProps {
   agent: AgentDTO;
@@ -256,6 +257,16 @@ export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
               <NeedBar label="Smoke" value={agent.needs.smoke} icon="🚬" color="#9ca3af" />
             </div>
           </div>
+
+          {/* Action Timeline */}
+          {agent.timeline && agent.timeline.length > 0 && (
+            <div className="bg-[var(--bg-tertiary)]/30 rounded-lg p-3">
+              <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
+                Action Timeline
+              </h3>
+              <AgentTimeline timeline={agent.timeline} />
+            </div>
+          )}
         </div>
       </div>
     </div>

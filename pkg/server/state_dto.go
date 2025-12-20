@@ -175,6 +175,7 @@ func BuildEpisodeSummary(
 			Score:        a.Score,
 			PosX:         posX,
 			PosY:         posY,
+			Timeline:     buildTimelineDTO(&a),
 		}
 	}
 
@@ -192,6 +193,7 @@ func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDT
 	posX, posY := calculateAgentPosition(a, ap)
 	taskDTO := buildTaskDTO(a, simEnv, ap)
 	walkSpeed := calculateWalkSpeed(a)
+	timeline := buildTimelineDTO(a)
 
 	return AgentDTO{
 		ID:           a.ID,
@@ -226,6 +228,7 @@ func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDT
 		Score:        a.Score,
 		PosX:         posX,
 		PosY:         posY,
+		Timeline:     timeline,
 	}
 }
 
@@ -325,5 +328,32 @@ func buildEpisodeStatsDTO(simEnv *env.Env) EpisodeStatsDTO {
 		stats.ActionCounts[k] = v
 	}
 	return stats
+}
+
+// buildTimelineDTO creates a TimelineEntryDTO slice from agent timeline.
+func buildTimelineDTO(a *agent.Agent) []TimelineEntryDTO {
+	if len(a.Timeline) == 0 {
+		return nil
+	}
+	timeline := make([]TimelineEntryDTO, len(a.Timeline))
+	for i, entry := range a.Timeline {
+		timeline[i] = TimelineEntryDTO{
+			Action:      entry.Action.String(),
+			StartSec:    entry.StartSec,
+			DurationSec: entry.DurationSec,
+			TargetNode:  entry.TargetNode,
+			NeedsAfter: NeedsDTO{
+				Hunger: entry.NeedsAfter.Hunger,
+				Thirst: entry.NeedsAfter.Thirst,
+				Pee:    entry.NeedsAfter.Pee,
+				Poo:    entry.NeedsAfter.Poo,
+				Tired:  entry.NeedsAfter.Tired,
+				Social: entry.NeedsAfter.Social,
+				Panic:  entry.NeedsAfter.Panic,
+				Smoke:  entry.NeedsAfter.Smoke,
+			},
+		}
+	}
+	return timeline
 }
 

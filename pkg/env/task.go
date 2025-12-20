@@ -80,6 +80,12 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	var stageBonus float32
 
+	// Store action info before clearing
+	actionForTimeline := a.Task.Action
+	startSecForTimeline := a.Task.StartedAtSec
+	targetNodeForTimeline := a.Task.TargetNode
+	duration := e.NowSec - a.Task.StartedAtSec
+
 	// Track action count
 	e.Stats.ActionCounts[a.Task.Action.String()]++
 
@@ -145,6 +151,15 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	if a.Task.TargetNode >= 0 {
 		stageBonus = e.checkStageProgress(a, a.Task.TargetNode)
 	}
+
+	// Record timeline entry with needs snapshot after effects applied
+	a.Timeline = append(a.Timeline, agent.TimelineEntry{
+		Action:      actionForTimeline,
+		StartSec:    startSecForTimeline,
+		DurationSec: duration,
+		TargetNode:  targetNodeForTimeline,
+		NeedsAfter:  a.Needs, // Capture needs after action effects
+	})
 
 	// Clear queue tracking
 	a.InQueueNode = -1

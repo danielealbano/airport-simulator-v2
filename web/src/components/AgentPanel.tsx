@@ -1,4 +1,5 @@
 import type { AgentDTO, NodeDTO } from '../types';
+import { AgentTimeline } from './AgentTimeline';
 
 interface AgentPanelProps {
   agent: AgentDTO | null;
@@ -147,7 +148,6 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
     : { label: 'Idle', icon: '💤', color: '#6b7280' };
   const timeUntilDepart = agent.departAtSec - nowSec;
   const currentNode = nodes[agent.posNode];
-  const targetNode = agent.task.active ? nodes[agent.task.targetNode] : null;
 
   return (
     <div className="h-full overflow-y-auto">
@@ -247,86 +247,93 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
         </div>
       </div>
 
-      {/* Current Task */}
-      <div className="p-3 rounded-lg" style={{ backgroundColor: `${actionInfo.color}20` }}>
-        <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
-          Current Action
-        </h4>
+      {/* Current Task - Compact */}
+      <div className="p-2 rounded-lg" style={{ backgroundColor: `${actionInfo.color}20` }}>
+        {/* Action row: icon + label + remaining time */}
         <div className="flex items-center gap-2">
-          <span className="text-xl">{actionInfo.icon}</span>
-          <div className="flex-1">
-            <div className="font-medium" style={{ color: actionInfo.color }}>
-              {actionInfo.label}
-            </div>
-            {agent.task.active && (
-              <div className="text-xs text-[var(--text-secondary)]">
-                {agent.task.remainSec.toFixed(0)}s remaining
-                {targetNode && ` • ${formatNodeType(targetNode.type)}`}
-              </div>
-            )}
-          </div>
+          <span className="text-lg">{actionInfo.icon}</span>
+          <span className="font-medium flex-1" style={{ color: actionInfo.color }}>
+            {actionInfo.label}
+          </span>
+          {agent.task.active && (
+            <span className="text-[10px] font-mono text-[var(--text-secondary)]">
+              {Math.round(agent.task.remainSec)}s
+            </span>
+          )}
         </div>
         
-        {/* Queue & Time Breakdown */}
+        {/* Service & Queue times row */}
         {agent.task.active && (agent.task.serviceSec > 0 || agent.task.queueLen > 0) && (
-          <div className="mt-3 pt-3 border-t border-[var(--border-color)]">
-            <div className="grid grid-cols-2 gap-2 text-xs">
-              {agent.task.serviceSec > 0 && (
-                <div>
-                  <span className="text-[var(--text-secondary)]">Service time:</span>
-                  <div className="font-mono">{formatTime(agent.task.serviceSec)}</div>
-                </div>
-              )}
-              {agent.task.queueLen > 0 && (
-                <>
-                  <div>
-                    <span className="text-[var(--text-secondary)]">Queue wait:</span>
-                    <div className="font-mono text-yellow-400">
-                      ~{formatTime(agent.task.queueWaitSec)}
-                    </div>
-                  </div>
-                  <div className="col-span-2">
-                    <span className="text-[var(--text-secondary)]">Queue position:</span>
-                    <div className="flex items-center gap-1 mt-1">
-                      {Array.from({ length: Math.min(agent.task.queueLen, 10) }).map((_, idx) => (
-                        <span
-                          key={idx}
-                          className={`w-4 h-4 rounded-full text-[10px] flex items-center justify-center ${
-                            idx < agent.task.queuePos
-                              ? 'bg-[var(--text-secondary)]'
-                              : idx === agent.task.queuePos
-                              ? 'bg-green-500 text-white'
-                              : 'bg-[var(--bg-tertiary)]'
-                          }`}
-                          title={idx === agent.task.queuePos ? 'You' : idx < agent.task.queuePos ? 'Ahead' : 'Behind'}
-                        >
-                          {idx === agent.task.queuePos ? '✓' : ''}
-                        </span>
-                      ))}
-                      {agent.task.queueLen > 10 && (
-                        <span className="text-[var(--text-secondary)]">+{agent.task.queueLen - 10}</span>
-                      )}
-                    </div>
-                    <div className="text-[var(--text-secondary)] mt-1">
-                      {agent.task.queuePos === 0 ? (
-                        <span className="text-green-400">Being served</span>
-                      ) : (
-                        <span>{agent.task.queuePos} ahead • {agent.task.queueLen - agent.task.queuePos - 1} behind</span>
-                      )}
-                    </div>
-                  </div>
-                </>
-              )}
-              {agent.task.queueLen === 0 && agent.task.serviceSec > 0 && (
-                <div>
-                  <span className="text-[var(--text-secondary)]">Queue:</span>
-                  <div className="text-green-400">No wait</div>
-                </div>
-              )}
-            </div>
+          <div className="flex items-center gap-3 mt-1 text-[10px] text-[var(--text-secondary)]">
+            {agent.task.serviceSec > 0 && (
+              <span>
+                Service: <span className="font-mono">{Math.round(agent.task.serviceSec)}s</span>
+              </span>
+            )}
+            {agent.task.queueLen > 0 && (
+              <span>
+                Wait: <span className="font-mono text-yellow-400">~{Math.round(agent.task.queueWaitSec)}s</span>
+              </span>
+            )}
+          </div>
+        )}
+        
+        {/* Queue visualization - single row */}
+        {agent.task.active && agent.task.queueLen > 0 && (
+          <div className="flex items-center gap-0.5 mt-1.5">
+            {/* People ahead */}
+            {agent.task.queuePos > 0 && (
+              <>
+                {agent.task.queuePos <= 5 ? (
+                  Array.from({ length: agent.task.queuePos }).map((_, idx) => (
+                    <span
+                      key={`ahead-${idx}`}
+                      className="w-3 h-3 rounded-full bg-[var(--text-secondary)]"
+                    />
+                  ))
+                ) : (
+                  <>
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">{agent.task.queuePos}</span>
+                    <span className="w-3 h-3 rounded-full bg-[var(--text-secondary)]" />
+                  </>
+                )}
+              </>
+            )}
+            {/* Current agent */}
+            <span className="w-3.5 h-3.5 rounded-full bg-green-500 flex items-center justify-center text-[8px] text-white font-bold">
+              ✓
+            </span>
+            {/* People behind */}
+            {agent.task.queueLen - agent.task.queuePos - 1 > 0 && (
+              <>
+                {agent.task.queueLen - agent.task.queuePos - 1 <= 5 ? (
+                  Array.from({ length: agent.task.queueLen - agent.task.queuePos - 1 }).map((_, idx) => (
+                    <span
+                      key={`behind-${idx}`}
+                      className="w-3 h-3 rounded-full bg-[var(--bg-tertiary)]"
+                    />
+                  ))
+                ) : (
+                  <>
+                    <span className="w-3 h-3 rounded-full bg-[var(--bg-tertiary)]" />
+                    <span className="text-[10px] font-mono text-[var(--text-secondary)]">{agent.task.queueLen - agent.task.queuePos - 1}</span>
+                  </>
+                )}
+              </>
+            )}
           </div>
         )}
       </div>
+
+      {/* Timeline */}
+      {agent.timeline && agent.timeline.length > 0 && (
+        <div className="mt-3">
+          <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
+            Action Timeline
+          </h4>
+          <AgentTimeline timeline={agent.timeline} nowSec={nowSec} />
+        </div>
+      )}
 
     </div>
   );

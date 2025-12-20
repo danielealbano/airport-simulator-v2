@@ -184,6 +184,15 @@ type Task struct {
 	StartedAtSec float32
 }
 
+// TimelineEntry records a completed action with its duration and needs snapshot.
+type TimelineEntry struct {
+	Action      Action
+	StartSec    float32
+	DurationSec float32
+	TargetNode  int
+	NeedsAfter  Needs // Needs state after the action completed
+}
+
 // Agent represents a passenger in the airport.
 type Agent struct {
 	ID int
@@ -223,6 +232,9 @@ type Agent struct {
 	Boarded      bool
 	BoardedAtSec float32 // Sim time when agent successfully boarded
 	Score        float32
+
+	// Timeline of completed actions
+	Timeline []TimelineEntry
 
 	// Queue abandonment tracking
 	QueueTickCounter int // Ticks since last queue decision point

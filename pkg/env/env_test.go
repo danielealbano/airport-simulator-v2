@@ -683,6 +683,79 @@ func TestFinishTask_ClearsQueueNode(t *testing.T) {
 	}
 }
 
+func TestFinishTask_RecordsTimeline(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	needsCfg := config.DefaultNeedsCfg()
+
+	a := &env.Agents[0]
+
+	// Set initial needs for testing
+	a.Needs.Hunger = 0.8
+	a.Needs.Thirst = 0.5
+
+	// Simulate a completed food task
+	env.NowSec = 100
+	a.Task = agent.Task{
+		Active:       true,
+		Action:       agent.ActFood,
+		TargetNode:   a.PosNode,
+		StartedAtSec: 90,
+	}
+
+	if len(a.Timeline) != 0 {
+		t.Errorf("timeline should be empty before any finished task, got %d entries", len(a.Timeline))
+	}
+
+	env.FinishTask(a, needsCfg)
+
+	if len(a.Timeline) != 1 {
+		t.Fatalf("timeline should have 1 entry, got %d", len(a.Timeline))
+	}
+
+	entry := a.Timeline[0]
+	if entry.Action != agent.ActFood {
+		t.Errorf("expected action ActFood, got %v", entry.Action)
+	}
+	if entry.StartSec != 90 {
+		t.Errorf("expected start time 90, got %f", entry.StartSec)
+	}
+	if entry.DurationSec != 10 {
+		t.Errorf("expected duration 10, got %f", entry.DurationSec)
+	}
+	// Needs snapshot should reflect post-action state (hunger decreased)
+	if entry.NeedsAfter.Hunger >= 0.8 {
+		t.Errorf("needs snapshot should reflect reduced hunger after eating, got %f", entry.NeedsAfter.Hunger)
+	}
+
+	// Finish another task
+	env.NowSec = 130
+	a.Task = agent.Task{
+		Active:       true,
+		Action:       agent.ActDrink,
+		TargetNode:   a.PosNode,
+		StartedAtSec: 110,
+	}
+	env.FinishTask(a, needsCfg)
+
+	if len(a.Timeline) != 2 {
+		t.Fatalf("timeline should have 2 entries, got %d", len(a.Timeline))
+	}
+
+	entry2 := a.Timeline[1]
+	if entry2.Action != agent.ActDrink {
+		t.Errorf("expected action ActDrink, got %v", entry2.Action)
+	}
+	if entry2.DurationSec != 20 {
+		t.Errorf("expected duration 20, got %f", entry2.DurationSec)
+	}
+	// Needs snapshot should reflect post-drink state (thirst decreased)
+	if entry2.NeedsAfter.Thirst >= 0.5 {
+		t.Errorf("needs snapshot should reflect reduced thirst after drinking, got %f", entry2.NeedsAfter.Thirst)
+	}
+}
+
 func TestQueuePosition(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)

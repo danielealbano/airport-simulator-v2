@@ -74,6 +74,15 @@ type TaskDTO struct {
 	QueueWaitSec float32 `json:"queueWaitSec"` // Estimated wait time for queue
 }
 
+// TimelineEntryDTO represents a completed action with its duration and needs snapshot.
+type TimelineEntryDTO struct {
+	Action      string   `json:"action"`
+	StartSec    float32  `json:"startSec"`
+	DurationSec float32  `json:"durationSec"`
+	TargetNode  int      `json:"targetNode"`
+	NeedsAfter  NeedsDTO `json:"needsAfter"`
+}
+
 // AgentDTO represents an agent for JSON serialization.
 type AgentDTO struct {
 	ID           int          `json:"id"`
@@ -99,6 +108,8 @@ type AgentDTO struct {
 	// Interpolated position for smooth rendering
 	PosX float32 `json:"posX"`
 	PosY float32 `json:"posY"`
+	// Timeline of completed actions
+	Timeline []TimelineEntryDTO `json:"timeline"`
 }
 
 // WeatherDTO represents weather conditions.
