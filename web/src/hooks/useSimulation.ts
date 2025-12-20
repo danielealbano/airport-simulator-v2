@@ -1,10 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import type { AirportDTO, StateDTO, EpisodeMessage, ControlMessage, SettingsDTO, PositionUpdateDTO } from '../types';
+import type { AirportDTO, StateDTO, EpisodeMessage, ControlMessage, SettingsDTO, PositionUpdateDTO, DebugEntryDTO } from '../types';
 
 interface UseSimulationOptions {
   wsUrl?: string;
   apiUrl?: string;
 }
+
+// Accumulated debug logs per agent (keyed by agent ID)
+type DebugLogStore = Map<number, DebugEntryDTO[]>;
 
 interface SimulationState {
   connected: boolean;
@@ -13,6 +16,7 @@ interface SimulationState {
   episodes: EpisodeMessage[];
   settings: SettingsDTO;
   error: string | null;
+  debugLogs: DebugLogStore; // Accumulated debug logs across state updates
 }
 
 export function useSimulation(options: UseSimulationOptions = {}) {
@@ -35,6 +39,7 @@ export function useSimulation(options: UseSimulationOptions = {}) {
     episodes: [],
     settings: { walkPath: false, showWaypoints: false },
     error: null,
+    debugLogs: new Map(),
   });
 
   const wsRef = useRef<WebSocket | null>(null);
@@ -84,9 +89,21 @@ export function useSimulation(options: UseSimulationOptions = {}) {
         const msg = JSON.parse(event.data);
         
         switch (msg.type) {
-          case 'state':
-            setSimState((prev) => ({ ...prev, state: msg.data }));
+          case 'state': {
+            const newState = msg.data as StateDTO;
+            setSimState((prev) => {
+              // Accumulate debug logs from each agent
+              const newDebugLogs = new Map(prev.debugLogs);
+              for (const agent of newState.agents) {
+                if (agent.debugLog && agent.debugLog.length > 0) {
+                  const existing = newDebugLogs.get(agent.id) || [];
+                  newDebugLogs.set(agent.id, [...existing, ...agent.debugLog]);
+                }
+              }
+              return { ...prev, state: newState, debugLogs: newDebugLogs };
+            });
             break;
+          }
           case 'positions': {
             // Lightweight position update - merge with existing state
             const posUpdate = msg.data as PositionUpdateDTO;
@@ -135,10 +152,11 @@ export function useSimulation(options: UseSimulationOptions = {}) {
             setSimState((prev) => ({ ...prev, airport: msg.data }));
             break;
           case 'episode':
-            // Episode completed
+            // Episode completed - clear accumulated debug logs for new episode
             setSimState((prev) => ({
               ...prev,
               episodes: [...prev.episodes.slice(-99), msg.data],
+              debugLogs: new Map(), // Reset for new episode
             }));
             break;
           case 'settings':

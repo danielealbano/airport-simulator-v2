@@ -153,29 +153,32 @@ func BuildEpisodeSummary(
 		posX, posY := ap.Nodes[a.PosNode].X, ap.Nodes[a.PosNode].Y
 
 		finalAgents[i] = AgentDTO{
-			ID:           a.ID,
-			PosNode:      a.PosNode,
-			Zone:         int(a.Zone),
-			Stage:        GetStageString(int(a.Stage)),
-			EntranceNode: a.EntranceNode,
-			CheckinNode:  a.CheckinNode,
-			SecEntry:     a.SecEntry,
-			GateNode:     a.GateNode,
-			FlightID:     a.FlightID,
-			DepartAtSec:  a.DepartAtSec,
-			ArrivesAtSec: a.ArrivesAtSec,
-			Arrived:      a.Arrived,
-			Needs:        buildNeedsDTO(&a),
-			Walking:      WalkStateDTO{},
-			Task:         TaskDTO{},
-			Done:         a.Done,
-			Missed:       a.Missed,
-			Boarded:      a.Boarded,
-			BoardedAtSec: a.BoardedAtSec,
-			Score:        a.Score,
-			PosX:         posX,
-			PosY:         posY,
-			Timeline:     buildTimelineDTO(&a),
+			ID:               a.ID,
+			PosNode:          a.PosNode,
+			Zone:             int(a.Zone),
+			Stage:            GetStageString(int(a.Stage)),
+			EntranceNode:     a.EntranceNode,
+			CheckinNode:      a.CheckinNode,
+			SecEntry:         a.SecEntry,
+			GateNode:         a.GateNode,
+			FlightID:         a.FlightID,
+			DepartAtSec:      a.DepartAtSec,
+			ArrivesAtSec:     a.ArrivesAtSec,
+			Arrived:          a.Arrived,
+			Needs:            buildNeedsDTO(&a),
+			Walking:          WalkStateDTO{},
+			Task:             TaskDTO{},
+			Done:             a.Done,
+			Missed:           a.Missed,
+			Boarded:          a.Boarded,
+			BoardedAtSec:     a.BoardedAtSec,
+			Score:            a.Score,
+			PosX:             posX,
+			PosY:             posY,
+			Timeline:         buildTimelineDTO(&a),
+			WalkingEvents:    buildWalkingEventsDTO(&a),
+			IncompleteEvents: buildIncompleteEventsDTO(&a),
+			DebugLog:         buildFullDebugLogDTO(&a), // Full log for history
 		}
 	}
 
@@ -194,6 +197,9 @@ func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDT
 	taskDTO := buildTaskDTO(a, simEnv, ap)
 	walkSpeed := calculateWalkSpeed(a)
 	timeline := buildTimelineDTO(a)
+	walkingEvents := buildWalkingEventsDTO(a)
+	incompleteEvents := buildIncompleteEventsDTO(a)
+	debugLog := buildDebugLogDTO(a)
 
 	return AgentDTO{
 		ID:           a.ID,
@@ -210,25 +216,30 @@ func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDT
 		Arrived:      a.Arrived,
 		Needs:        buildNeedsDTO(a),
 		Walking: WalkStateDTO{
-			Active:     a.Walking.Active,
-			Path:       a.Walking.Path,
-			PathIdx:    a.Walking.PathIdx,
-			FromNode:   a.Walking.FromNode,
-			ToNode:     a.Walking.ToNode,
-			Progress:   a.Walking.Progress,
-			TotalDist:  a.Walking.TotalDist,
-			WalkSpeed:  walkSpeed,
-			SegmentLen: a.Walking.SegmentLen,
+			Active:        a.Walking.Active,
+			Path:          a.Walking.Path,
+			PathIdx:       a.Walking.PathIdx,
+			FromNode:      a.Walking.FromNode,
+			ToNode:        a.Walking.ToNode,
+			Progress:      a.Walking.Progress,
+			TotalDist:     a.Walking.TotalDist,
+			WalkSpeed:     walkSpeed,
+			SegmentLen:    a.Walking.SegmentLen,
+			PendingAction: a.Walking.PendingAction.String(),
+			PendingTarget: a.Walking.PendingTarget,
 		},
-		Task:         taskDTO,
-		Done:         a.Done,
-		Missed:       a.Missed,
-		Boarded:      a.Boarded,
-		BoardedAtSec: a.BoardedAtSec,
-		Score:        a.Score,
-		PosX:         posX,
-		PosY:         posY,
-		Timeline:     timeline,
+		Task:             taskDTO,
+		Done:             a.Done,
+		Missed:           a.Missed,
+		Boarded:          a.Boarded,
+		BoardedAtSec:     a.BoardedAtSec,
+		Score:            a.Score,
+		PosX:             posX,
+		PosY:             posY,
+		Timeline:         timeline,
+		WalkingEvents:    walkingEvents,
+		IncompleteEvents: incompleteEvents,
+		DebugLog:         debugLog,
 	}
 }
 
@@ -362,5 +373,73 @@ func buildTimelineDTO(a *agent.Agent) []TimelineEntryDTO {
 		}
 	}
 	return timeline
+}
+
+// buildDebugLogDTO creates a DebugEntryDTO slice from unsent agent debug log entries.
+// Only returns entries that haven't been sent yet (incremental updates for live state).
+func buildDebugLogDTO(a *agent.Agent) []DebugEntryDTO {
+	unsent := a.UnsentDebugLogs()
+	if len(unsent) == 0 {
+		return nil
+	}
+	debugLog := make([]DebugEntryDTO, len(unsent))
+	for i, entry := range unsent {
+		debugLog[i] = DebugEntryDTO{
+			Sec: entry.Sec,
+			Msg: entry.Msg,
+		}
+	}
+	return debugLog
+}
+
+// buildFullDebugLogDTO creates a DebugEntryDTO slice from ALL agent debug log entries.
+// Used for episode summaries where we need the complete history.
+func buildFullDebugLogDTO(a *agent.Agent) []DebugEntryDTO {
+	if len(a.DebugLog) == 0 {
+		return nil
+	}
+	debugLog := make([]DebugEntryDTO, len(a.DebugLog))
+	for i, entry := range a.DebugLog {
+		debugLog[i] = DebugEntryDTO{
+			Sec: entry.Sec,
+			Msg: entry.Msg,
+		}
+	}
+	return debugLog
+}
+
+// buildIncompleteEventsDTO creates an IncompleteEventDTO slice from agent incomplete events.
+func buildIncompleteEventsDTO(a *agent.Agent) []IncompleteEventDTO {
+	if len(a.IncompleteEvents) == 0 {
+		return nil
+	}
+	events := make([]IncompleteEventDTO, len(a.IncompleteEvents))
+	for i, ev := range a.IncompleteEvents {
+		events[i] = IncompleteEventDTO{
+			Action:     ev.Action.String(),
+			TargetNode: ev.TargetNode,
+			AtSec:      ev.AtSec,
+			WaitedSec:  ev.WaitedSec,
+			Reason:     string(ev.Reason),
+		}
+	}
+	return events
+}
+
+// buildWalkingEventsDTO creates a WalkingEventDTO slice from agent walking events.
+func buildWalkingEventsDTO(a *agent.Agent) []WalkingEventDTO {
+	if len(a.WalkingEvents) == 0 {
+		return nil
+	}
+	events := make([]WalkingEventDTO, len(a.WalkingEvents))
+	for i, ev := range a.WalkingEvents {
+		events[i] = WalkingEventDTO{
+			Action:     ev.Action.String(),
+			TargetNode: ev.TargetNode,
+			StartSec:   ev.StartSec,
+			EndSec:     ev.EndSec,
+		}
+	}
+	return events
 }
 

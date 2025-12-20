@@ -38,6 +38,16 @@ func (e *Env) AbandonQueue(a *agent.Agent, rewCfg config.RewardCfg) float32 {
 	nodeID := a.InQueueNode
 	node := e.Airport.Nodes[nodeID]
 
+	// Record incomplete event before clearing task
+	waitedSec := e.NowSec - a.Task.StartedAtSec
+	a.IncompleteEvents = append(a.IncompleteEvents, agent.IncompleteEvent{
+		Action:     a.Task.Action,
+		TargetNode: nodeID,
+		AtSec:      e.NowSec,
+		WaitedSec:  waitedSec,
+		Reason:     agent.ReasonAbandoned,
+	})
+
 	// Remove from queue
 	if q := e.Queues.Get(nodeID); q != nil {
 		q.Leave(a.ID)

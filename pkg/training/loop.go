@@ -190,6 +190,7 @@ func (t *Trainer) runSimulationLoop(
 						t.Replay.Len(), t.GlobalTrainSteps, float32(t.TrainCfg.MaxSimSec), avgLoss,
 					)
 					t.VizServer.GetHub().BroadcastState(state)
+					simEnv.MarkAgentDebugLogsSent() // Mark as sent (logs retained for history)
 					lastFullUpdate = now
 					lastPositionUpdate = now // Reset position timer too
 				} else if now.Sub(lastPositionUpdate) >= positionUpdateInterval {
@@ -370,9 +371,18 @@ func (t *Trainer) handleQueueDecision(
 		return false
 	}
 
+	// Log queue abandonment
+	abandonedAction := a.Task.Action
+	abandonedNode := a.Task.TargetNode
+	waitedSec := simEnv.NowSec - a.Task.StartedAtSec
+
 	// Abandon queue
 	penalty := simEnv.AbandonQueue(a, t.RewardCfg)
 	a.Score += penalty
+
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ ABANDONED %s@%d after %.0fs in queue → switching to %s",
+		abandonedAction.String(), abandonedNode, waitedSec, agent.Action(newAct).String()))
+
 	if a.HasPending {
 		a.PendingR += penalty
 		t.addTransition(a, simEnv, ap, phase, false)
@@ -400,6 +410,8 @@ func (t *Trainer) handleIdleDecision(
 	qvals := t.QNet.Forward(obs)
 	act := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
 
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: chose %s (at node %d)", agent.Action(act).String(), a.PosNode))
+
 	t.startNewTask(a, simEnv, ap, agent.Action(act), obs, legal)
 	t.GlobalDecisions++
 }
@@ -423,8 +435,19 @@ func (t *Trainer) startNewTask(
 		// Ground action or already at target: start task immediately
 		// If task fails (e.g., queue full), fall back to waiting
 		if !simEnv.StartTask(a, act, targetNode) {
+			a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ %s@%d FAILED (queue full?) → fallback to WAIT", act.String(), targetNode))
+			// Record incomplete event for queue full
+			a.IncompleteEvents = append(a.IncompleteEvents, agent.IncompleteEvent{
+				Action:     act,
+				TargetNode: targetNode,
+				AtSec:      simEnv.NowSec,
+				WaitedSec:  0,
+				Reason:     agent.ReasonQueueFull,
+			})
 			simEnv.StartTask(a, agent.ActWait, a.PosNode)
 			act = agent.ActWait
+		} else {
+			a.LogDebug(simEnv.NowSec, fmt.Sprintf("task started: %s@%d (immediate)", act.String(), targetNode))
 		}
 	}
 

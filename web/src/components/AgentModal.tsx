@@ -100,9 +100,9 @@ export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
   
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-[var(--bg-secondary)] rounded-lg shadow-xl max-w-md w-full max-h-[80vh] flex flex-col">
+      <div className="bg-[var(--bg-secondary)] rounded-lg shadow-xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--bg-tertiary)]">
+        <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--bg-tertiary)] shrink-0">
           <div className="flex items-center gap-3">
             {onBack && (
               <button
@@ -132,7 +132,7 @@ export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
           </button>
         </div>
 
-        {/* Content */}
+        {/* Content - single scrollable container */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
           {/* Stage Progress */}
           <div className="flex items-center justify-between">
@@ -232,42 +232,42 @@ export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
               Final Needs
             </h3>
             <div className="space-y-2">
-              <NeedBar label="Hunger" value={agent.needs.hunger} icon="🍔" color="#ea580c" />
+              <NeedBar label="Hunger" value={agent.needs.hunger} icon="🍔" color="#f97316" />
               <NeedBar label="Thirst" value={agent.needs.thirst} icon="💧" color="#0891b2" />
               <NeedBar label="Pee" value={agent.needs.pee} icon="🚽" color="#c026d3" />
-              <NeedBar label="Poo" value={agent.needs.poo} icon="💩" color="#78350f" />
-              <NeedBar label="Tired" value={agent.needs.tired} icon="😴" color="#1e3a8a" />
+              <NeedBar label="Poo" value={agent.needs.poo} icon="💩" color="#d97706" />
+              <NeedBar label="Tired" value={agent.needs.tired} icon="😴" color="#3b82f6" />
               <NeedBar label="Social" value={agent.needs.social} icon="💬" color="#db2777" />
               <NeedBar label="Panic" value={agent.needs.panic} icon="😰" color="#dc2626" />
-              <NeedBar label="Smoke" value={agent.needs.smoke} icon="🚬" color="#a16207" />
+              <NeedBar label="Smoke" value={agent.needs.smoke} icon="🚬" color="#64748b" />
             </div>
           </div>
 
+          {/* Action Timeline - now inside scrollable area */}
+          {agent.timeline && agent.timeline.length > 0 && (
+            <div className="border-t border-[var(--bg-tertiary)] pt-3">
+              <div className="flex items-center justify-between mb-2">
+                <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase">
+                  Action Timeline
+                </h3>
+                <button
+                  onClick={() => setShowDebug(true)}
+                  className="px-1.5 py-0.5 text-[9px] bg-[var(--bg-tertiary)] hover:bg-[var(--accent-color)] rounded text-[var(--text-secondary)] hover:text-white transition-colors"
+                  title="Show debug info"
+                >
+                  Debug
+                </button>
+              </div>
+              <AgentTimeline timeline={agent.timeline} walkingEvents={agent.walkingEvents} incompleteEvents={agent.incompleteEvents} maxTimeSec={agent.departAtSec} />
+            </div>
+          )}
         </div>
         
-        {/* Action Timeline - outside scrollable area for tooltip visibility */}
-        {agent.timeline && agent.timeline.length > 0 && (
-          <div className="border-t border-[var(--bg-tertiary)] p-3" style={{ overflow: 'visible' }}>
-            <div className="flex items-center justify-between mb-2">
-              <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase">
-                Action Timeline
-              </h3>
-              <button
-                onClick={() => setShowDebug(true)}
-                className="px-1.5 py-0.5 text-[9px] bg-[var(--bg-tertiary)] hover:bg-[var(--accent-color)] rounded text-[var(--text-secondary)] hover:text-white transition-colors"
-                title="Show debug info"
-              >
-                Debug
-              </button>
-            </div>
-            <AgentTimeline timeline={agent.timeline} maxTimeSec={agent.departAtSec} />
-          </div>
-        )}
-        
-        {/* Debug Modal */}
-        {showDebug && <TimelineDebugModal agent={agent} onClose={() => setShowDebug(false)} />}
+        {/* Debug Modal - use agent's debugLog for historical data (no accumulation) */}
+        {showDebug && <TimelineDebugModal agent={agent} debugLog={agent.debugLog || []} onClose={() => setShowDebug(false)} />}
       </div>
     </div>
   );
 }
+
 

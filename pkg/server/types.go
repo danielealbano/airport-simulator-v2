@@ -55,15 +55,17 @@ type NeedsDTO struct {
 
 // WalkStateDTO represents agent walking state.
 type WalkStateDTO struct {
-	Active     bool    `json:"active"`
-	Path       []int   `json:"path,omitempty"` // Full path when walk-path mode
-	PathIdx    int     `json:"pathIdx"`        // Current index in path
-	FromNode   int     `json:"fromNode"`       // Current segment start
-	ToNode     int     `json:"toNode"`         // Current segment end
-	Progress   float32 `json:"progress"`       // Progress on current segment
-	TotalDist  float32 `json:"totalDist"`
-	WalkSpeed  float32 `json:"walkSpeed"`  // Current walk speed in m/s
-	SegmentLen float32 `json:"segmentLen"` // Length of current segment in meters
+	Active        bool    `json:"active"`
+	Path          []int   `json:"path,omitempty"` // Full path when walk-path mode
+	PathIdx       int     `json:"pathIdx"`        // Current index in path
+	FromNode      int     `json:"fromNode"`       // Current segment start
+	ToNode        int     `json:"toNode"`         // Current segment end
+	Progress      float32 `json:"progress"`       // Progress on current segment
+	TotalDist     float32 `json:"totalDist"`
+	WalkSpeed     float32 `json:"walkSpeed"`            // Current walk speed in m/s
+	SegmentLen    float32 `json:"segmentLen"`           // Length of current segment in meters
+	PendingAction string  `json:"pendingAction"`        // Action to execute on arrival
+	PendingTarget int     `json:"pendingTarget"`        // Target node for pending action
 }
 
 // TaskDTO represents an ongoing task.
@@ -89,6 +91,29 @@ type TimelineEntryDTO struct {
 	ScoreAfter   float32  `json:"scoreAfter"`
 	StageAfter   string   `json:"stageAfter"`
 	IsIncident   bool     `json:"isIncident"` // true = system-forced incident
+}
+
+// DebugEntryDTO represents a timestamped debug log entry.
+type DebugEntryDTO struct {
+	Sec float32 `json:"sec"`
+	Msg string  `json:"msg"`
+}
+
+// IncompleteEventDTO represents an abandoned or failed action.
+type IncompleteEventDTO struct {
+	Action     string  `json:"action"`
+	TargetNode int     `json:"targetNode"`
+	AtSec      float32 `json:"atSec"`
+	WaitedSec  float32 `json:"waitedSec"`
+	Reason     string  `json:"reason"` // "abandoned" or "queue_full"
+}
+
+// WalkingEventDTO represents a walking phase for timeline visualization.
+type WalkingEventDTO struct {
+	Action     string  `json:"action"`
+	TargetNode int     `json:"targetNode"`
+	StartSec   float32 `json:"startSec"`
+	EndSec     float32 `json:"endSec"` // 0 if still walking
 }
 
 // AgentDTO represents an agent for JSON serialization.
@@ -118,6 +143,12 @@ type AgentDTO struct {
 	PosY float32 `json:"posY"`
 	// Timeline of completed actions
 	Timeline []TimelineEntryDTO `json:"timeline"`
+	// Walking events (for timeline visualization)
+	WalkingEvents []WalkingEventDTO `json:"walkingEvents,omitempty"`
+	// Incomplete events (abandoned or failed)
+	IncompleteEvents []IncompleteEventDTO `json:"incompleteEvents,omitempty"`
+	// Debug log (last N entries)
+	DebugLog []DebugEntryDTO `json:"debugLog,omitempty"`
 }
 
 // WeatherDTO represents weather conditions.

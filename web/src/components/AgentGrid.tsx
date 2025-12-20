@@ -48,7 +48,16 @@ export function AgentGrid({ agents, selectedAgentId, onSelectAgent }: AgentGridP
         const isSelected = agent.id === selectedAgentId;
         const color = getStageColor(agent);
         const stageIcon = !agent.arrived ? '⏳' : agent.boarded ? '✅' : agent.missed ? '❌' : getStageIcon(agent.stage);
-        const actionIcon = !agent.arrived ? '🚗' : agent.task.active ? getActionIcon(agent.task.action) : '💤';
+        // Action icon: task active > walking with pending > idle
+        const hasPendingAction = agent.walking.pendingAction && agent.walking.pendingAction !== 'none' && agent.walking.pendingAction !== 'unknown';
+        const isWalkingWithPending = agent.walking.active && hasPendingAction;
+        const actionIcon = !agent.arrived 
+          ? '🚗' 
+          : agent.task.active 
+            ? getActionIcon(agent.task.action) 
+            : isWalkingWithPending 
+              ? '🚶' 
+              : '💤';
         
         return (
           <button
@@ -75,7 +84,7 @@ export function AgentGrid({ agents, selectedAgentId, onSelectAgent }: AgentGridP
               <span className="text-xs" title={`Stage: ${agent.stage}`}>
                 {stageIcon}
               </span>
-              <span className="text-xs" title={`Action: ${agent.task.action || 'idle'}`}>
+              <span className="text-xs" title={`Action: ${agent.task.active ? agent.task.action : isWalkingWithPending ? `walking to ${agent.walking.pendingAction}` : 'idle'}`}>
                 {actionIcon}
               </span>
               

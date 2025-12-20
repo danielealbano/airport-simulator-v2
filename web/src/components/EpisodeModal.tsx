@@ -198,28 +198,28 @@ export function EpisodeModal({ episode, onClose }: EpisodeModalProps) {
                     <button
                       key={agent.id}
                       onClick={() => setSelectedAgent(agent)}
-                      className="px-2 py-1.5 rounded bg-[var(--bg-tertiary)] hover:bg-[var(--bg-tertiary)]/80 transition-colors min-w-[80px] text-left"
+                      className="px-2 py-1.5 rounded bg-[var(--bg-tertiary)] hover:bg-[var(--bg-tertiary)]/80 transition-colors min-w-[180px]"
                       style={{ borderLeft: `3px solid ${color}` }}
                     >
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-2">
                         <span className="text-xs font-mono font-bold" style={{ color }}>
                           #{agent.id}
                         </span>
                         {agent.boarded && <span className="text-xs">✅</span>}
                         {agent.missed && <span className="text-xs">❌</span>}
+                        {bufferInfo && (
+                          <span className="text-xs font-mono" style={{ color: bufferInfo.color }}>
+                            ⏱{formatTime(bufferInfo.buffer)}
+                          </span>
+                        )}
                         <span
-                          className={`text-xs font-mono ${
+                          className={`text-xs font-mono ml-auto ${
                             agent.score >= 0 ? 'text-green-400' : 'text-red-400'
                           }`}
                         >
                           {agent.score >= 0 ? '+' : ''}{agent.score.toFixed(1)}
                         </span>
                       </div>
-                      {bufferInfo && (
-                        <div className="text-xs font-mono mt-0.5" style={{ color: bufferInfo.color }}>
-                          ⏱ {formatTime(bufferInfo.buffer)}
-                        </div>
-                      )}
                     </button>
                   );
                 })}

@@ -193,6 +193,38 @@ type TimelineEntry struct {
 	IsIncident   bool    // true = system-forced incident, false = agent choice
 }
 
+// DebugEntry is a timestamped debug message for per-agent logging.
+type DebugEntry struct {
+	Sec float32
+	Msg string
+}
+
+// IncompleteReason describes why an action didn't complete.
+type IncompleteReason string
+
+const (
+	ReasonAbandoned IncompleteReason = "abandoned"  // Agent chose to leave queue
+	ReasonQueueFull IncompleteReason = "queue_full" // Queue was full on arrival
+	ReasonIncident  IncompleteReason = "incident"   // Forced out by incident
+)
+
+// IncompleteEvent records an action that was abandoned or failed.
+type IncompleteEvent struct {
+	Action     Action
+	TargetNode int
+	AtSec      float32          // When it happened
+	WaitedSec  float32          // Time spent before abandoning/failing
+	Reason     IncompleteReason
+}
+
+// WalkingEvent records a walking phase to a target.
+type WalkingEvent struct {
+	Action     Action  // Pending action agent was walking to perform
+	TargetNode int     // Destination node
+	StartSec   float32 // When walk started
+	EndSec     float32 // When walk ended (0 if still walking)
+}
+
 // Agent represents a passenger in the airport.
 type Agent struct {
 	ID int
@@ -236,6 +268,12 @@ type Agent struct {
 	// Timeline of completed actions
 	Timeline []TimelineEntry
 
+	// Incomplete events (abandoned or failed)
+	IncompleteEvents []IncompleteEvent
+
+	// Walking events (for timeline visualization)
+	WalkingEvents []WalkingEvent
+
 	// Queue abandonment tracking
 	QueueTickCounter int // Ticks since last queue decision point
 	InQueueNode      int // Node ID of current queue (-1 if not in queue)
@@ -247,6 +285,10 @@ type Agent struct {
 	PendingR   float32
 	PendingT   float32
 	HasPending bool
+
+	// Debug log (all entries, sent incrementally to frontend)
+	DebugLog           []DebugEntry
+	DebugLogSentIdx    int // Index of last entry sent to frontend
 }
 
 // IsIdle returns true if the agent is not walking or performing a task.
@@ -269,6 +311,24 @@ func (a *Agent) HasCriticalNeed() bool {
 		a.Needs.Tired >= 0.95 ||
 		a.Needs.Social >= 0.95 ||
 		a.Needs.Panic >= 0.90
+}
+
+// LogDebug appends a debug message with current sim time.
+func (a *Agent) LogDebug(nowSec float32, msg string) {
+	a.DebugLog = append(a.DebugLog, DebugEntry{Sec: nowSec, Msg: msg})
+}
+
+// UnsentDebugLogs returns debug log entries that haven't been sent to frontend yet.
+func (a *Agent) UnsentDebugLogs() []DebugEntry {
+	if a.DebugLogSentIdx >= len(a.DebugLog) {
+		return nil
+	}
+	return a.DebugLog[a.DebugLogSentIdx:]
+}
+
+// MarkDebugLogsSent marks all current debug log entries as sent.
+func (a *Agent) MarkDebugLogsSent() {
+	a.DebugLogSentIdx = len(a.DebugLog)
 }
 
 // QueueDecisionInterval is the number of ticks between queue abandonment decisions.

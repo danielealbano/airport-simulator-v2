@@ -45,8 +45,15 @@ const (
 	ActBoard           // Board the plane at gate
 )
 
-// ActionCount is the total number of actions.
+// ActionCount is the total number of actions (selectable by model).
 const ActionCount = 30
+
+// Incident pseudo-actions (not selectable, timeline-only, outside ActionCount)
+const (
+	ActIncidentPee      Action = ActionCount + iota // Pee accident
+	ActIncidentPoo                                  // Poo accident
+	ActIncidentCollapse                             // Exhaustion collapse
+)
 
 // Legacy action aliases for compatibility (map to _0 variants)
 const (
@@ -123,6 +130,13 @@ func (a Action) String() string {
 		return "security_entry"
 	case ActBoard:
 		return "board"
+	// Incident pseudo-actions
+	case ActIncidentPee:
+		return "incident_pee"
+	case ActIncidentPoo:
+		return "incident_poo"
+	case ActIncidentCollapse:
+		return "incident_collapse"
 	default:
 		return "unknown"
 	}

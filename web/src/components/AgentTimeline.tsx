@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import type { TimelineEntryDTO } from '../types';
+import type { TimelineEntryDTO, IncompleteEventDTO, WalkingEventDTO } from '../types';
 import { getActionDisplayInfo, getProgressInfoByStage } from '../utils/actions';
 import { ScoreChart } from './ScoreChart';
 
 interface AgentTimelineProps {
   timeline: TimelineEntryDTO[];
+  walkingEvents?: WalkingEventDTO[];
+  incompleteEvents?: IncompleteEventDTO[];
   nowSec?: number;
   maxTimeSec?: number; // Fixed right anchor for stable timeline
   onHoverNode?: (nodeId: number | null) => void; // Callback when hovering action to show on map
@@ -27,12 +29,6 @@ function formatDuration(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = Math.round(seconds % 60);
   return secs > 0 ? `${mins}m ${secs}s` : `${mins}m`;
-}
-
-function formatTime(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
 // Zone colors based on stage - matches MapView zone colors
@@ -79,14 +75,14 @@ function NeedsTooltip({ entry }: NeedsTooltipProps) {
   const serviceTime = duration - queueWait;
   
   const needsList = [
-    { key: 'hunger', icon: '🍔', label: 'Hunger', value: needs.hunger, color: '#ea580c' },   // Orange-600
+    { key: 'hunger', icon: '🍔', label: 'Hunger', value: needs.hunger, color: '#f97316' },   // Orange-500
     { key: 'thirst', icon: '💧', label: 'Thirst', value: needs.thirst, color: '#0891b2' },   // Cyan-600
     { key: 'pee', icon: '🚽', label: 'Pee', value: needs.pee, color: '#c026d3' },            // Fuchsia-600
-    { key: 'poo', icon: '💩', label: 'Poo', value: needs.poo, color: '#78350f' },            // Amber-900
-    { key: 'tired', icon: '😴', label: 'Tired', value: needs.tired, color: '#1e3a8a' },      // Blue-900
+    { key: 'poo', icon: '💩', label: 'Poo', value: needs.poo, color: '#d97706' },            // Amber-600
+    { key: 'tired', icon: '😴', label: 'Tired', value: needs.tired, color: '#3b82f6' },      // Blue-500
     { key: 'social', icon: '💬', label: 'Social', value: needs.social, color: '#db2777' },   // Pink-600
     { key: 'panic', icon: '😰', label: 'Panic', value: needs.panic, color: '#dc2626' },      // Red-600
-    { key: 'smoke', icon: '🚬', label: 'Smoke', value: needs.smoke, color: '#a16207' },      // Yellow-700
+    { key: 'smoke', icon: '🚬', label: 'Smoke', value: needs.smoke, color: '#64748b' },      // Slate-500
   ];
 
   return (
@@ -148,8 +144,15 @@ function NeedsTooltip({ entry }: NeedsTooltipProps) {
   );
 }
 
-export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: AgentTimelineProps) {
+export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSec, maxTimeSec, onHoverNode }: AgentTimelineProps) {
   const [hoveredEntry, setHoveredEntry] = useState<{ entry: TimelineEntryDTO; x: number } | null>(null);
+  const [hoveredIncomplete, setHoveredIncomplete] = useState<{ event: IncompleteEventDTO; x: number } | null>(null);
+  const [hoveredWalking, setHoveredWalking] = useState<{ event: WalkingEventDTO; x: number } | null>(null);
+  const [hoveredIncident, setHoveredIncident] = useState<{ entry: TimelineEntryDTO; x: number } | null>(null);
+  
+  // Separate incidents from regular timeline entries
+  const incidents = timeline.filter((e) => e.isIncident);
+  const regularTimeline = timeline.filter((e) => !e.isIncident);
 
   if (!timeline || timeline.length === 0) {
     return (
@@ -171,10 +174,42 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
     `repeating-linear-gradient(45deg, ${color}, ${color} 2px, transparent 2px, transparent 6px)`;
 
   return (
-    <div className="flex flex-col gap-1 h-full" style={{ overflow: 'visible' }}>
+    <div className="flex flex-col gap-1" style={{ overflow: 'visible' }}>
       {/* Timeline bar visualization */}
       <div className="relative h-5 bg-[var(--bg-tertiary)] rounded-md shrink-0" style={{ overflow: 'visible' }}>
-        {timeline.map((entry, i) => {
+        {/* Walking segments (light solid background, rendered behind actions) */}
+        {walkingEvents && walkingEvents.map((walkEvent, i) => {
+          const info = getActionDisplayInfo(walkEvent.action);
+          const walkEnd = walkEvent.endSec > 0 ? walkEvent.endSec : (nowSec ?? walkEvent.startSec);
+          const left = ((walkEvent.startSec - minStart) / totalRange) * 100;
+          const width = Math.max(0.5, ((walkEnd - walkEvent.startSec) / totalRange) * 100);
+          
+          return (
+            <div
+              key={`walk-${i}`}
+              className="absolute h-full cursor-pointer transition-opacity hover:opacity-90"
+              style={{
+                left: `${left}%`,
+                width: `${width}%`,
+                zIndex: 0,
+                backgroundColor: `${info.color}18`, // Very light solid background
+                borderRadius: '2px',
+              }}
+              onMouseEnter={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setHoveredWalking({ event: walkEvent, x: rect.left + rect.width / 2 });
+                onHoverNode?.(walkEvent.targetNode);
+              }}
+              onMouseLeave={() => {
+                setHoveredWalking(null);
+                onHoverNode?.(null);
+              }}
+            />
+          );
+        })}
+        
+        {/* Completed actions (excluding incidents) */}
+        {regularTimeline.map((entry, i) => {
           const info = getEntryDisplayInfo(entry);
           const left = ((entry.startSec - minStart) / totalRange) * 100;
           const totalWidth = Math.max(0.5, (entry.durationSec / totalRange) * 100);
@@ -183,10 +218,10 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
             : 0;
           const serviceWidth = totalWidth - queueWidth;
           
-          // Stage progression actions (instant transitions) should render on top with wider min width
+          // Stage progression actions (instant transitions) should render on top
           const isStageAction = ['enter_airport', 'checkin', 'security_entry', 'board'].includes(entry.action);
           const zIndex = isStageAction ? 10 : 1;
-          const minWidth = isStageAction ? 1.5 : 0.5; // Wider minimum for milestones
+          const minWidth = isStageAction ? 0.3 : 0.5; // Thin markers for milestones
           const actualWidth = Math.max(minWidth, (entry.durationSec / totalRange) * 100);
           
           return (
@@ -243,6 +278,81 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
             </div>
           );
         })}
+        {/* Incomplete events (abandonments and failures) */}
+        {incompleteEvents && incompleteEvents.map((event, i) => {
+          const left = ((event.atSec - minStart) / totalRange) * 100;
+          const icon = event.reason === 'abandoned' ? '🚫' : event.reason === 'incident' ? '⚠️' : '⛔';
+          const color = event.reason === 'abandoned' ? '#f97316' : event.reason === 'incident' ? '#facc15' : '#ef4444';
+          
+          return (
+            <div
+              key={`incomplete-${i}`}
+              className="absolute flex items-center justify-center cursor-pointer transition-transform hover:scale-125"
+              style={{
+                left: `${left}%`,
+                transform: 'translateX(-50%)',
+                top: '-2px',
+                bottom: '-2px',
+                zIndex: 20,
+              }}
+              onMouseEnter={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setHoveredIncomplete({ event, x: rect.left + rect.width / 2 });
+                onHoverNode?.(event.targetNode);
+              }}
+              onMouseLeave={() => {
+                setHoveredIncomplete(null);
+                onHoverNode?.(null);
+              }}
+            >
+              {/* Vertical line marker */}
+              <div 
+                className="absolute h-full w-0.5 rounded"
+                style={{ backgroundColor: color }}
+              />
+              {/* Icon on top */}
+              <span className="text-[8px] absolute -top-3">{icon}</span>
+            </div>
+          );
+        })}
+        
+        {/* Incident markers (pee/poo accident, collapse) */}
+        {incidents.map((entry, i) => {
+          const left = ((entry.startSec - minStart) / totalRange) * 100;
+          const info = getActionDisplayInfo(entry.action);
+          
+          return (
+            <div
+              key={`incident-${i}`}
+              className="absolute flex items-center justify-center cursor-pointer transition-transform hover:scale-125"
+              style={{
+                left: `${left}%`,
+                transform: 'translateX(-50%)',
+                top: '-2px',
+                bottom: '-2px',
+                zIndex: 25,
+              }}
+              onMouseEnter={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                setHoveredIncident({ entry, x: rect.left + rect.width / 2 });
+                onHoverNode?.(entry.targetNode);
+              }}
+              onMouseLeave={() => {
+                setHoveredIncident(null);
+                onHoverNode?.(null);
+              }}
+            >
+              {/* Vertical line marker */}
+              <div 
+                className="absolute h-full w-1 rounded"
+                style={{ backgroundColor: info.color }}
+              />
+              {/* Icon on top */}
+              <span className="text-[10px] absolute -top-3">{info.icon}</span>
+            </div>
+          );
+        })}
+        
         {/* Current time marker */}
         {nowSec !== undefined && nowSec > minStart && nowSec <= maxEnd && (
           <div
@@ -251,25 +361,152 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
           />
         )}
         
+        {/* Incomplete event tooltip */}
+        {hoveredIncomplete && (() => {
+          const leftPercent = ((hoveredIncomplete.event.atSec - minStart) / totalRange) * 100;
+          const clampedLeft = Math.max(0, Math.min(100, leftPercent));
+          const translateX = -clampedLeft;
+          const event = hoveredIncomplete.event;
+          const info = getActionDisplayInfo(event.action);
+          
+          const reasonIcon = event.reason === 'abandoned' ? '🚫' : event.reason === 'incident' ? '⚠️' : '⛔';
+          const reasonColor = event.reason === 'abandoned' ? '#f97316' : event.reason === 'incident' ? '#facc15' : '#ef4444';
+          const reasonLabel = event.reason === 'abandoned' ? 'Abandoned' : event.reason === 'incident' ? 'Interrupted' : 'Queue Full';
+          
+          return (
+            <div
+              className="absolute bottom-full mb-1 pointer-events-none"
+              style={{ 
+                left: `${clampedLeft}%`,
+                transform: `translateX(${translateX}%)`,
+                zIndex: 9999,
+              }}
+            >
+              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[120px]">
+                <div className="flex items-center gap-1 mb-1">
+                  <span className="text-sm">{reasonIcon}</span>
+                  <span className="text-xs font-medium" style={{ color: reasonColor }}>
+                    {reasonLabel}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                  <span>{info.icon}</span>
+                  <span>{info.label}</span>
+                  <span className="text-[10px]">@{event.targetNode}</span>
+                </div>
+                {(event.reason === 'abandoned' || event.reason === 'incident') && event.waitedSec > 0 && (
+                  <div className="text-[10px] text-[var(--text-secondary)] mt-1">
+                    Waited: {event.waitedSec.toFixed(0)}s
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+        
+        {/* Walking event tooltip */}
+        {hoveredWalking && (() => {
+          const walkEnd = hoveredWalking.event.endSec > 0 ? hoveredWalking.event.endSec : (nowSec ?? hoveredWalking.event.startSec);
+          const centerSec = (hoveredWalking.event.startSec + walkEnd) / 2;
+          const leftPercent = ((centerSec - minStart) / totalRange) * 100;
+          const clampedLeft = Math.max(0, Math.min(100, leftPercent));
+          const translateX = -clampedLeft;
+          const event = hoveredWalking.event;
+          const info = getActionDisplayInfo(event.action);
+          const durationSec = walkEnd - event.startSec;
+          
+          return (
+            <div
+              className="absolute bottom-full mb-1 pointer-events-none"
+              style={{ 
+                left: `${clampedLeft}%`,
+                transform: `translateX(${translateX}%)`,
+                zIndex: 9999,
+              }}
+            >
+              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[100px]">
+                <div className="flex items-center gap-1 mb-1">
+                  <span className="text-sm">🚶</span>
+                  <span className="text-xs font-medium text-[var(--text-secondary)]">Walking to</span>
+                </div>
+                <div className="flex items-center gap-1 text-xs">
+                  <span>{info.icon}</span>
+                  <span style={{ color: info.color }}>{info.label}</span>
+                  <span className="text-[10px] text-[var(--text-secondary)]">@{event.targetNode}</span>
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)] mt-1">
+                  {durationSec.toFixed(0)}s {event.endSec === 0 ? '(in progress)' : ''}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+        
+        {/* Incident tooltip */}
+        {hoveredIncident && (() => {
+          const leftPercent = ((hoveredIncident.entry.startSec - minStart) / totalRange) * 100;
+          const clampedLeft = Math.max(0, Math.min(100, leftPercent));
+          const translateX = -clampedLeft;
+          const entry = hoveredIncident.entry;
+          const info = getActionDisplayInfo(entry.action);
+          
+          return (
+            <div
+              className="absolute bottom-full mb-1 pointer-events-none"
+              style={{ 
+                left: `${clampedLeft}%`,
+                transform: `translateX(${translateX}%)`,
+                zIndex: 9999,
+              }}
+            >
+              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[120px]">
+                <div className="flex items-center gap-1 mb-1 pb-1 border-b border-[var(--border-color)]">
+                  <span className="text-sm">{info.icon}</span>
+                  <span className="text-xs font-medium" style={{ color: info.color }}>{info.label}</span>
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)] mb-1">
+                  Involuntary incident
+                </div>
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[var(--text-secondary)]">Score:</span>
+                  <span className={`font-mono font-bold ${entry.scoreAfter >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+                    {entry.scoreAfter >= 0 ? '+' : ''}{entry.scoreAfter.toFixed(1)}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+        
         {/* Tooltip */}
-        {hoveredEntry && (
-          <div
-            className="absolute bottom-full mb-1 transform -translate-x-1/2 pointer-events-none"
-            style={{ 
-              left: `${((hoveredEntry.entry.startSec + hoveredEntry.entry.durationSec / 2 - minStart) / totalRange) * 100}%`,
-              zIndex: 9999,
-            }}
-          >
-            <NeedsTooltip entry={hoveredEntry.entry} />
-          </div>
-        )}
+        {hoveredEntry && (() => {
+          const leftPercent = ((hoveredEntry.entry.startSec + hoveredEntry.entry.durationSec / 2 - minStart) / totalRange) * 100;
+          const clampedLeft = Math.max(0, Math.min(100, leftPercent));
+          
+          // Smooth interpolation: at 0% position → translateX(0%), at 100% → translateX(-100%)
+          // This keeps the tooltip within bounds at all positions
+          const translateX = -clampedLeft;
+          
+          return (
+            <div
+              className="absolute bottom-full mb-1 pointer-events-none"
+              style={{ 
+                left: `${clampedLeft}%`,
+                transform: `translateX(${translateX}%)`,
+                zIndex: 9999,
+              }}
+            >
+              <NeedsTooltip entry={hoveredEntry.entry} />
+            </div>
+          );
+        })()}
       </div>
 
       {/* Zone strip - shows stage/zone over time (continuous, zone changes at action END) */}
       <div className="relative h-1.5 bg-[var(--bg-tertiary)] rounded-sm overflow-hidden shrink-0">
-        {timeline.map((entry, i) => {
+        {regularTimeline.map((entry, i) => {
           // Zone DURING action uses PREVIOUS action's stageAfter (zone changes at action end)
-          const prevStage = i > 0 ? timeline[i - 1].stageAfter : 'to_entrance';
+          const prevStage = i > 0 ? regularTimeline[i - 1].stageAfter : 'to_entrance';
           const zoneInfo = getZoneInfo(prevStage);
           
           const entryEnd = entry.startSec + entry.durationSec;
@@ -303,11 +540,11 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
           );
         })}
         {/* Gap segments between actions - use previous action's stageAfter */}
-        {timeline.map((entry, i) => {
-          if (i === timeline.length - 1) return null; // No gap after last action
+        {regularTimeline.map((entry, i) => {
+          if (i === regularTimeline.length - 1) return null; // No gap after last action
           
           const entryEnd = entry.startSec + entry.durationSec;
-          const nextStart = timeline[i + 1].startSec;
+          const nextStart = regularTimeline[i + 1].startSec;
           if (nextStart <= entryEnd) return null; // No gap
           
           // Gap uses current action's stageAfter (zone after action completed)
@@ -342,8 +579,8 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
           );
         })}
         {/* Trailing segment after last action until nowSec */}
-        {timeline.length > 0 && nowSec !== undefined && (() => {
-          const lastEntry = timeline[timeline.length - 1];
+        {regularTimeline.length > 0 && nowSec !== undefined && (() => {
+          const lastEntry = regularTimeline[regularTimeline.length - 1];
           const lastEnd = lastEntry.startSec + lastEntry.durationSec;
           if (lastEnd >= nowSec) return null;
           
@@ -372,35 +609,7 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
         )}
       </div>
 
-      {/* Time markers + zone legend */}
-      <div className="flex justify-between items-center text-[10px] text-[var(--text-secondary)] font-mono shrink-0">
-        <span>{formatTime(minStart)}</span>
-        <div className="flex items-center gap-2">
-          <span>{timeline.length} actions</span>
-          <span className="text-[var(--text-secondary)]/50">•</span>
-          <div className="flex items-center gap-1.5">
-            <div className="flex items-center gap-0.5">
-              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#9ca3af' }} />
-              <span className="text-[8px]">Outside</span>
-            </div>
-            <div className="flex items-center gap-0.5">
-              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#3b82f6' }} />
-              <span className="text-[8px]">Landside</span>
-            </div>
-            <div className="flex items-center gap-0.5">
-              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#22c55e' }} />
-              <span className="text-[8px]">Airside</span>
-            </div>
-            <div className="flex items-center gap-0.5">
-              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#a855f7' }} />
-              <span className="text-[8px]">Boarded</span>
-            </div>
-          </div>
-        </div>
-        <span>{formatTime(maxEnd)}</span>
-      </div>
-
-      {/* Score Chart */}
+      {/* Score Chart - include incidents for score tracking */}
       <ScoreChart timeline={timeline} minTime={minStart} maxTime={maxEnd} />
     </div>
   );

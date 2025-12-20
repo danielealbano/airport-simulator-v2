@@ -14,25 +14,19 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
 
   const padding = { top: 8, bottom: 4 };
 
-  // Build data points: start at 0, then scoreAfter at end of each action
-  const points: { time: number; score: number }[] = [
-    { time: timeline[0].startSec, score: 0 },
-  ];
-  for (const entry of timeline) {
-    points.push({
-      time: entry.startSec + entry.durationSec,
-      score: entry.scoreAfter,
-    });
-  }
+  // Build data points: scoreAfter at end of each action
+  const points: { time: number; score: number }[] = timeline.map((entry) => ({
+    time: entry.startSec + entry.durationSec,
+    score: entry.scoreAfter,
+  }));
 
-  // Calculate score bounds with 10% padding
+  // Calculate score bounds (symmetric around zero)
   const scores = points.map((p) => p.score);
   const rawMax = Math.max(...scores);
   const rawMin = Math.min(...scores);
-  const range = rawMax - rawMin || 1;
-  const paddingAmount = range * 0.1;
-  const scaleMax = rawMax + paddingAmount;
-  const scaleMin = rawMin - paddingAmount;
+  const absMax = Math.max(Math.abs(rawMax), Math.abs(rawMin), 1);
+  const scaleMax = absMax;
+  const scaleMin = -absMax;
   const scaleRange = scaleMax - scaleMin;
 
   const timeRange = maxTime - minTime || 1;
@@ -48,24 +42,16 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
     return padding.top + normalized * chartHeight;
   };
 
-  // Build smooth curved path using quadratic bezier curves
-  const buildCurvedPath = (pts: { time: number; score: number }[]): string => {
+  // Build path with straight lines between points
+  const buildPath = (pts: { time: number; score: number }[]): string => {
     if (pts.length < 2) return '';
     
     const coords = pts.map(p => ({ x: toX(p.time), y: toY(p.score) }));
     
     let path = `M${coords[0].x},${coords[0].y}`;
     
-    for (let i = 0; i < coords.length - 1; i++) {
-      const p0 = coords[i];
-      const p1 = coords[i + 1];
-      
-      // Control point at midpoint horizontally
-      const cpX = (p0.x + p1.x) / 2;
-      
-      // Use quadratic bezier for smooth curves
-      path += ` Q${cpX},${p0.y} ${cpX},${(p0.y + p1.y) / 2}`;
-      path += ` Q${cpX},${p1.y} ${p1.x},${p1.y}`;
+    for (let i = 1; i < coords.length; i++) {
+      path += ` L${coords[i].x},${coords[i].y}`;
     }
     
     return path;
@@ -112,9 +98,9 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
   const zeroY = toY(0);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col">
+    <div className="flex flex-col">
       {/* Label */}
-      <div className="flex items-center justify-between mb-0.5 shrink-0">
+      <div className="flex items-center justify-between mb-0.5">
         <h4 className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase">Score</h4>
         <div className="flex items-center gap-3 text-[8px] font-mono text-[var(--text-secondary)]">
           <span>Min: <span className={rawMin < 0 ? 'text-red-400' : 'text-green-400'}>{rawMin.toFixed(1)}</span></span>
@@ -122,8 +108,8 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
         </div>
       </div>
       
-      {/* Chart container */}
-      <div className="flex-1 relative min-h-[40px]">
+      {/* Chart container - fixed height */}
+      <div className="relative h-32">
         <svg
           viewBox={`0 0 100 ${virtualHeight}`}
           preserveAspectRatio="none"
@@ -148,7 +134,7 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
           {segments.map((seg, i) => (
             <path
               key={i}
-              d={buildCurvedPath(seg.points)}
+              d={buildPath(seg.points)}
               fill="none"
               stroke={seg.color}
               strokeWidth="2"
@@ -158,37 +144,32 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
             />
           ))}
           
-          {/* Vertical line markers at each action point */}
-          {points.map((p, i) => {
-            if (i === 0) return null; // Skip first point (starting point)
-            const x = toX(p.time);
-            const y = toY(p.score);
-            const color = p.score >= 0 ? '#22c55e' : '#ef4444';
-            
-            // Small vertical line
-            const lineHeight = 6;
-            
-            return (
-              <line
-                key={i}
-                x1={x}
-                y1={y - lineHeight / 2}
-                x2={x}
-                y2={y + lineHeight / 2}
-                stroke={color}
-                strokeWidth="2"
-                vectorEffect="non-scaling-stroke"
-                strokeLinecap="round"
-              />
-            );
-          })}
         </svg>
+        
+        {/* Circle markers at each action point (as HTML to avoid SVG stretching) */}
+        {points.map((p, i) => {
+          const xPercent = toX(p.time);
+          const yPercent = toY(p.score); // Use same calculation as SVG line
+          const color = p.score >= 0 ? '#4ade80' : '#f87171';
+          
+          return (
+            <div
+              key={`marker-${i}`}
+              className="absolute w-2 h-2 rounded-full"
+              style={{
+                left: `${xPercent}%`,
+                top: `${yPercent}%`,
+                transform: 'translate(-50%, -50%)',
+                backgroundColor: color,
+              }}
+            />
+          );
+        })}
         
         {/* Invisible hover areas for each point */}
         {points.map((p, i) => {
-          if (i === 0) return null; // Skip first point
           const xPercent = toX(p.time);
-          const yPercent = ((scaleMax - p.score) / scaleRange) * 100;
+          const yPercent = toY(p.score);
           
           return (
             <div
@@ -214,8 +195,8 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
                 : 'bg-red-500/90 text-white'
             }`}
             style={{
-              left: `${hoveredPoint.xPercent}%`,
-              top: `${hoveredPoint.yPercent}%`,
+              left: `${Math.max(0, Math.min(100, hoveredPoint.xPercent))}%`,
+              top: `${Math.max(0, Math.min(100, hoveredPoint.yPercent))}%`,
               transform: 'translate(-50%, -150%)',
             }}
           >
@@ -234,7 +215,7 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
         {scaleMin < 0 && scaleMax > 0 && (
           <div 
             className="absolute left-0 text-[8px] font-mono text-[var(--text-secondary)]/50"
-            style={{ top: `${((scaleMax - 0) / scaleRange) * 100}%`, transform: 'translateY(-50%)' }}
+            style={{ top: `${toY(0)}%`, transform: 'translateY(-50%)' }}
           >
             0
           </div>

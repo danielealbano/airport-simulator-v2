@@ -9,7 +9,7 @@ import { EpisodeModal } from './components/EpisodeModal';
 import type { EpisodeMessage } from './types';
 
 function App() {
-  const { connected, airport, state, episodes, settings, pause, setSpeed } = useSimulation();
+  const { connected, airport, state, episodes, settings, debugLogs, pause, setSpeed } = useSimulation();
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
   const [speedValue, setSpeedValue] = useState(20);
@@ -152,7 +152,7 @@ function App() {
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden min-h-0">
         {/* Top row: Training info + Agents list */}
-        <div className="h-52 flex overflow-hidden shrink-0 border-b border-[var(--bg-tertiary)]">
+        <div className="h-56 flex overflow-hidden shrink-0 border-b border-[var(--bg-tertiary)]">
           {/* Left: Training Info */}
           <aside className="w-64 p-2 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden shrink-0">
             <InfoPanel state={state} />
@@ -194,11 +194,11 @@ function App() {
         </div>
 
         {/* Middle row: Agent Detail (3 columns) */}
-        <div className="h-64 p-2 border-b border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] shrink-0" style={{ overflow: 'visible' }}>
+        <div className="h-80 p-2 border-b border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] shrink-0" style={{ overflow: 'visible' }}>
           <AgentPanel
             agent={selectedAgent}
-            nodes={airport?.nodes ?? []}
             nowSec={state?.nowSec ?? 0}
+            debugLogs={debugLogs}
             onHoverTimelineNode={setHoveredTimelineNode}
           />
         </div>

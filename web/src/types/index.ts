@@ -49,14 +49,16 @@ export interface NeedsDTO {
 // Agent walking state
 export interface WalkStateDTO {
   active: boolean;
-  path?: number[];    // Full path when walk-path mode
-  pathIdx: number;    // Current index in path
-  fromNode: number;   // Current segment start
-  toNode: number;     // Current segment end
-  progress: number;   // Progress on current segment
+  path?: number[];      // Full path when walk-path mode
+  pathIdx: number;      // Current index in path
+  fromNode: number;     // Current segment start
+  toNode: number;       // Current segment end
+  progress: number;     // Progress on current segment
   totalDist: number;
-  walkSpeed: number;  // Current walk speed in m/s
-  segmentLen: number; // Length of current segment in meters
+  walkSpeed: number;    // Current walk speed in m/s
+  segmentLen: number;   // Length of current segment in meters
+  pendingAction: string; // Action to execute on arrival
+  pendingTarget: number; // Target node for pending action
 }
 
 // Agent task
@@ -81,6 +83,30 @@ export interface TimelineEntryDTO {
   needsAfter: NeedsDTO;
   scoreAfter: number;
   stageAfter: string;
+  isIncident: boolean; // true = system-forced incident (pee/poo accident, collapse)
+}
+
+// Debug log entry
+export interface DebugEntryDTO {
+  sec: number;
+  msg: string;
+}
+
+// Incomplete event (abandoned or failed action)
+export interface IncompleteEventDTO {
+  action: string;
+  targetNode: number;
+  atSec: number;
+  waitedSec: number;
+  reason: 'abandoned' | 'queue_full' | 'incident';
+}
+
+// Walking event for timeline visualization
+export interface WalkingEventDTO {
+  action: string;
+  targetNode: number;
+  startSec: number;
+  endSec: number; // 0 if still walking
 }
 
 // Agent data
@@ -108,6 +134,9 @@ export interface AgentDTO {
   posX: number;
   posY: number;
   timeline?: TimelineEntryDTO[];
+  walkingEvents?: WalkingEventDTO[];
+  incompleteEvents?: IncompleteEventDTO[];
+  debugLog?: DebugEntryDTO[];
 }
 
 // Weather conditions

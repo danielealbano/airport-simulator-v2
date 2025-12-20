@@ -1,6 +1,7 @@
 package env
 
 import (
+	"fmt"
 	"math"
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
@@ -14,6 +15,16 @@ func (e *Env) StartWalkingWithPending(a *agent.Agent, toNode int, act agent.Acti
 	if a.Walking.Active {
 		a.Walking.PendingAction = act
 		a.Walking.PendingTarget = toNode
+		// Record walking event for timeline visualization
+		a.WalkingEvents = append(a.WalkingEvents, agent.WalkingEvent{
+			Action:     act,
+			TargetNode: toNode,
+			StartSec:   e.NowSec,
+			EndSec:     0, // Will be set when walk ends
+		})
+		a.LogDebug(e.NowSec, fmt.Sprintf("walk started: %s → node %d (dist %.1fm)", act.String(), toNode, a.Walking.TotalDist))
+	} else {
+		a.LogDebug(e.NowSec, fmt.Sprintf("walk FAILED to start: %s → node %d (unreachable/no path)", act.String(), toNode))
 	}
 }
 
@@ -144,14 +155,35 @@ func (e *Env) finishWalking(a *agent.Agent, triggerPending bool) {
 	pendingAction := a.Walking.PendingAction
 	pendingTarget := a.Walking.PendingTarget
 
+	// Update the most recent walking event's end time
+	if len(a.WalkingEvents) > 0 {
+		a.WalkingEvents[len(a.WalkingEvents)-1].EndSec = e.NowSec
+	}
+
 	a.Walking = agent.WalkState{}
 
 	// Start pending task now that agent has arrived
 	if triggerPending && pendingAction != agent.ActNone {
+		a.LogDebug(e.NowSec, fmt.Sprintf("walk done: arrived at node %d for %s", pendingTarget, pendingAction.String()))
 		// If task fails (e.g., queue became full while walking), fall back to waiting
 		if !e.StartTask(a, pendingAction, pendingTarget) {
+			a.LogDebug(e.NowSec, fmt.Sprintf("⚠ %s@%d FAILED (queue full?) → fallback to WAIT", pendingAction.String(), pendingTarget))
+			// Record incomplete event for queue full
+			a.IncompleteEvents = append(a.IncompleteEvents, agent.IncompleteEvent{
+				Action:     pendingAction,
+				TargetNode: pendingTarget,
+				AtSec:      e.NowSec,
+				WaitedSec:  0, // Didn't wait at all
+				Reason:     agent.ReasonQueueFull,
+			})
 			e.StartTask(a, agent.ActWait, a.PosNode)
+		} else {
+			a.LogDebug(e.NowSec, fmt.Sprintf("task started: %s@%d", pendingAction.String(), pendingTarget))
 		}
+	} else if !triggerPending {
+		a.LogDebug(e.NowSec, "walk ABORTED (zone guard)")
+	} else {
+		a.LogDebug(e.NowSec, "walk done but NO pending action!")
 	}
 }
 

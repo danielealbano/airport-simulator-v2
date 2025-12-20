@@ -47,29 +47,29 @@ export interface ActionDisplayInfo {
 // Base action info lookup (without index suffix)
 const ACTION_INFO: Record<string, ActionDisplayInfo> = {
   // Consumption (warm spectrum)
-  food: { icon: '🍔', color: '#ea580c', label: 'Eating' },           // Orange-600
+  food: { icon: '🍔', color: '#f97316', label: 'Eating' },           // Orange-500 (brighter)
   drink: { icon: '🥤', color: '#0891b2', label: 'Drinking' },        // Cyan-600
   // Bathroom (distinct hues)
   pee: { icon: '🚽', color: '#c026d3', label: 'Bathroom' },          // Fuchsia-600
-  poo: { icon: '💩', color: '#78350f', label: 'Bathroom' },          // Amber-900
+  poo: { icon: '💩', color: '#d97706', label: 'Bathroom' },          // Amber-600 (brighter)
   // Rest/Recovery (purple-blue spectrum)
   bench: { icon: '💺', color: '#7c3aed', label: 'Resting' },         // Violet-600
-  calm: { icon: '🧘', color: '#0f766e', label: 'Calming' },          // Teal-700
+  calm: { icon: '🧘', color: '#14b8a6', label: 'Calming' },          // Teal-500 (brighter)
   wait: { icon: '⏳', color: '#9ca3af', label: 'Waiting' },          // Gray-400
   // Social (pink spectrum)
   social: { icon: '💬', color: '#db2777', label: 'Socializing' },    // Pink-600
   talk_to_passenger: { icon: '🗣️', color: '#f472b6', label: 'Chatting' }, // Pink-400
   // Vices
-  smoke: { icon: '🚬', color: '#a16207', label: 'Smoking' },         // Yellow-700
+  smoke: { icon: '🚬', color: '#64748b', label: 'Smoking' },         // Slate-500 (smoke gray)
   // Stage progression
   enter_airport: { icon: '🚪', color: '#22c55e', label: 'Entering' },
   checkin: { icon: '🎫', color: '#a3e635', label: 'Checking in' },
   security_entry: { icon: '🔐', color: '#f59e0b', label: 'Security' },
   board: { icon: '🛫', color: '#6366f1', label: 'Boarding' },
-  // Legacy (incidents - system-forced)
-  pee_on_ground: { icon: '😳', color: '#facc15', label: 'Pee (incident)' },
-  poo_on_ground: { icon: '😱', color: '#dc2626', label: 'Poo (incident)' },
-  sleep_on_ground: { icon: '😴', color: '#1e3a8a', label: 'Collapsed' },
+  // Incidents (system-forced)
+  incident_pee: { icon: '😳', color: '#facc15', label: 'Pee Accident' },
+  incident_poo: { icon: '😱', color: '#dc2626', label: 'Poo Accident' },
+  incident_collapse: { icon: '😵', color: '#1e3a8a', label: 'Collapsed' },
 };
 
 /**

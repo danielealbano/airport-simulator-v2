@@ -281,6 +281,7 @@ func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 }
 
 // triggerIncident handles an involuntary incident (pee/poo accident or collapse).
+// Forces queue abandonment and task cancellation so the model can decide next action.
 func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg config.NeedsCfg) {
 	var panicIncrease float32
 	var needSatisfied float32 = 0.9 // Incidents satisfy most of the need
@@ -302,6 +303,35 @@ func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg con
 
 	a.Needs.Panic = util.Clamp01(a.Needs.Panic + panicIncrease)
 
+	// Force leave queue if in one (even security queues)
+	if a.IsInQueue() {
+		waitedSec := e.NowSec - a.Task.StartedAtSec
+		// Record incomplete event for the interrupted task
+		a.IncompleteEvents = append(a.IncompleteEvents, agent.IncompleteEvent{
+			Action:     a.Task.Action,
+			TargetNode: a.Task.TargetNode,
+			AtSec:      e.NowSec,
+			WaitedSec:  waitedSec,
+			Reason:     agent.ReasonIncident,
+		})
+		// Leave the queue
+		if q := e.Queues.Get(a.InQueueNode); q != nil {
+			q.Leave(a.ID)
+		}
+		a.InQueueNode = -1
+		a.QueueTickCounter = 0
+	}
+
+	// Cancel current task (if any)
+	if a.Task.Active {
+		a.Task = agent.Task{}
+	}
+
+	// Cancel walking (if any)
+	if a.Walking.Active {
+		a.Walking = agent.WalkState{}
+	}
+
 	// Record in timeline with IsIncident=true
 	a.Timeline = append(a.Timeline, agent.TimelineEntry{
 		Action:      incidentTypeToAction(incidentType),
@@ -313,12 +343,22 @@ func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg con
 		StageAfter:  a.Stage,
 		IsIncident:  true,
 	})
+
+	a.LogDebug(e.NowSec, "⚠ INCIDENT: "+incidentTypeToAction(incidentType).String())
 }
 
 // incidentTypeToAction maps incident types to pseudo-actions for timeline recording.
 func incidentTypeToAction(incidentType IncidentType) agent.Action {
-	// Return ActWait as placeholder - the IsIncident flag distinguishes these
-	return agent.ActWait
+	switch incidentType {
+	case IncidentPee:
+		return agent.ActIncidentPee
+	case IncidentPoo:
+		return agent.ActIncidentPoo
+	case IncidentCollapse:
+		return agent.ActIncidentCollapse
+	default:
+		return agent.ActIncidentPee
+	}
 }
 
 // HasNearbyAgents checks if there are other agents near the given agent.
@@ -349,4 +389,11 @@ func (e *Env) AllDone() bool {
 		}
 	}
 	return true
+}
+
+// MarkAgentDebugLogsSent marks all agent debug logs as sent (for incremental updates).
+func (e *Env) MarkAgentDebugLogsSent() {
+	for i := range e.Agents {
+		e.Agents[i].MarkDebugLogsSent()
+	}
 }
