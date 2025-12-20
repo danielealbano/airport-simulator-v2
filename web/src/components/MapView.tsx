@@ -90,26 +90,61 @@ function getMapFlowDirection(airport: AirportDTO): FlowDirection {
   }
 }
 
-const DIRECTION_CONFIG: Record<FlowDirection, { label: string }> = {
-  'left-to-right': { label: 'L → R' },
-  'right-to-left': { label: 'R → L' },
-  'top-to-bottom': { label: 'T → B' },
-  'bottom-to-top': { label: 'B → T' },
+// Direction labels for the indicator
+const DIRECTION_LABELS: Record<FlowDirection, string> = {
+  'left-to-right': 'L → R',
+  'right-to-left': 'R → L',
+  'top-to-bottom': 'T → B',
+  'bottom-to-top': 'B → T',
 };
 
-function MapDirectionIndicator({ airport }: { airport: AirportDTO }) {
-  const direction = useMemo(() => getMapFlowDirection(airport), [airport]);
-  const config = DIRECTION_CONFIG[direction];
-  
+// Direction indicator showing the real/original map orientation
+function MapDirectionIndicator({ direction }: { direction: FlowDirection }) {
   return (
     <div className="absolute top-2 left-2 z-10 bg-[var(--bg-secondary)]/90 backdrop-blur-sm border border-[var(--border-color)] rounded-lg shadow-lg px-2.5 py-1.5">
-      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-primary)]">
+      <div className="text-[8px] text-center text-[var(--text-secondary)] uppercase tracking-wider mb-0.5">
+        Direction
+      </div>
+      <div className="flex items-center justify-center gap-1.5 text-[11px] font-medium text-[var(--text-primary)]">
         <span>🚪</span>
-        <span>{config.label}</span>
+        <span>{DIRECTION_LABELS[direction]}</span>
         <span>🛫</span>
       </div>
     </div>
   );
+}
+
+// Coordinate transformer to normalize map to always display left-to-right
+interface CoordTransformer {
+  transformPoint: (x: number, y: number) => { x: number; y: number };
+  transformBounds: (minX: number, minY: number, maxX: number, maxY: number) => { minX: number; minY: number; maxX: number; maxY: number };
+}
+
+function createCoordTransformer(direction: FlowDirection, maxX: number, maxY: number): CoordTransformer {
+  switch (direction) {
+    case 'left-to-right':
+      return {
+        transformPoint: (x, y) => ({ x, y }),
+        transformBounds: (minX, minY, maxX, maxY) => ({ minX, minY, maxX, maxY }),
+      };
+    case 'right-to-left':
+      return {
+        transformPoint: (x, y) => ({ x: maxX - x, y }),
+        transformBounds: (bMinX, minY, bMaxX, maxY) => ({ minX: maxX - bMaxX, minY, maxX: maxX - bMinX, maxY }),
+      };
+    case 'top-to-bottom':
+      // Rotate -90: entry (top) -> left, gates (bottom) -> right
+      return {
+        transformPoint: (x, y) => ({ x: y, y: maxX - x }),
+        transformBounds: (bMinX, bMinY, bMaxX, bMaxY) => ({ minX: bMinY, minY: maxX - bMaxX, maxX: bMaxY, maxY: maxX - bMinX }),
+      };
+    case 'bottom-to-top':
+      // Rotate +90: entry (bottom) -> left, gates (top) -> right
+      return {
+        transformPoint: (x, y) => ({ x: maxY - y, y: x }),
+        transformBounds: (bMinX, bMinY, bMaxX, bMaxY) => ({ minX: maxY - bMaxY, minY: bMinX, maxX: maxY - bMinY, maxY: bMaxX }),
+      };
+  }
 }
 
 export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false, speed = 1 }: MapViewProps) {
@@ -126,26 +161,55 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
     return `cx ${durationMs}ms linear, cy ${durationMs}ms linear`;
   }, [speed]);
 
-  const { bounds, scale, width, height } = useMemo(() => {
+  // Calculate direction, transformer, and transformed data
+  const { bounds, scale, width, height, transformer, transformedNodes, transformedZones, direction } = useMemo(() => {
     if (!airport || airport.zones.length === 0) {
-      return { bounds: { minX: 0, minY: 0 }, scale: 1, width: 600, height: 200 };
+      const identity: CoordTransformer = {
+        transformPoint: (x, y) => ({ x, y }),
+        transformBounds: (minX, minY, maxX, maxY) => ({ minX, minY, maxX, maxY }),
+      };
+      return { bounds: { minX: 0, minY: 0 }, scale: 1, width: 600, height: 200, transformer: identity, transformedNodes: [], transformedZones: [], direction: 'left-to-right' as FlowDirection };
     }
 
-    // Calculate bounds from actual node positions for accuracy
-    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    // First, calculate original bounds
+    let origMinX = Infinity, origMinY = Infinity, origMaxX = -Infinity, origMaxY = -Infinity;
     for (const node of airport.nodes) {
+      if (node.x < origMinX) origMinX = node.x;
+      if (node.x > origMaxX) origMaxX = node.x;
+      if (node.y < origMinY) origMinY = node.y;
+      if (node.y > origMaxY) origMaxY = node.y;
+    }
+    
+    if (!isFinite(origMinX)) {
+      origMinX = Math.min(...airport.zones.map(z => z.minX));
+      origMinY = Math.min(...airport.zones.map(z => z.minY));
+      origMaxX = Math.max(...airport.zones.map(z => z.maxX));
+      origMaxY = Math.max(...airport.zones.map(z => z.maxY));
+    }
+
+    // Get direction and create transformer
+    const direction = getMapFlowDirection(airport);
+    const trans = createCoordTransformer(direction, origMaxX, origMaxY);
+
+    // Transform all nodes
+    const tNodes = airport.nodes.map(node => {
+      const { x, y } = trans.transformPoint(node.x, node.y);
+      return { ...node, x, y };
+    });
+
+    // Transform all zones
+    const tZones = airport.zones.map(zone => {
+      const tb = trans.transformBounds(zone.minX, zone.minY, zone.maxX, zone.maxY);
+      return { ...zone, minX: tb.minX, minY: tb.minY, maxX: tb.maxX, maxY: tb.maxY };
+    });
+
+    // Calculate new bounds from transformed nodes
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const node of tNodes) {
       if (node.x < minX) minX = node.x;
       if (node.x > maxX) maxX = node.x;
       if (node.y < minY) minY = node.y;
       if (node.y > maxY) maxY = node.y;
-    }
-    
-    // Fallback if no nodes
-    if (!isFinite(minX)) {
-      minX = Math.min(...airport.zones.map(z => z.minX));
-      minY = Math.min(...airport.zones.map(z => z.minY));
-      maxX = Math.max(...airport.zones.map(z => z.maxX));
-      maxY = Math.max(...airport.zones.map(z => z.maxY));
     }
     
     const padding = 15;
@@ -157,6 +221,10 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       scale: Math.max(w, h) / 500,
       width: w,
       height: h,
+      transformer: trans,
+      transformedNodes: tNodes,
+      transformedZones: tZones,
+      direction,
     };
   }, [airport]);
 
@@ -308,8 +376,8 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       onMouseLeave={handleMouseUp}
       style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
     >
-      {/* Map flow direction indicator */}
-      <MapDirectionIndicator airport={airport} />
+      {/* Real map orientation indicator */}
+      <MapDirectionIndicator direction={direction} />
 
       {/* Zoom controls */}
       <div className="absolute top-2 right-2 z-10 flex flex-col gap-1">
@@ -347,7 +415,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
         className="w-full h-full"
       >
       {/* Zone backgrounds - skip invalid bounds */}
-      {airport.zones.map((zone) => {
+      {transformedZones.map((zone) => {
         const zoneW = zone.maxX - zone.minX;
         const zoneH = zone.maxY - zone.minY;
         // Skip zones with invalid dimensions
@@ -371,7 +439,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       })}
 
       {/* Zone labels - skip invalid bounds */}
-      {airport.zones.map((zone) => {
+      {transformedZones.map((zone) => {
         const zoneW = zone.maxX - zone.minX;
         const zoneH = zone.maxY - zone.minY;
         if (zoneW <= 0 || zoneH <= 0 || !isFinite(zone.minX) || !isFinite(zone.minY)) {
@@ -396,12 +464,12 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       <g opacity={0.3}>
         {airport.edges.map((edge, i) => {
           // Validate node indices before accessing
-          if (edge.from < 0 || edge.from >= airport.nodes.length ||
-              edge.to < 0 || edge.to >= airport.nodes.length) {
+          if (edge.from < 0 || edge.from >= transformedNodes.length ||
+              edge.to < 0 || edge.to >= transformedNodes.length) {
             return null;
           }
-          const from = airport.nodes[edge.from];
-          const to = airport.nodes[edge.to];
+          const from = transformedNodes[edge.from];
+          const to = transformedNodes[edge.to];
           if (!from || !to) return null;
           
           // Skip edges involving waypoints if showWaypoints is false
@@ -425,7 +493,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       </g>
 
       {/* Nodes */}
-      {airport.nodes.map((node) => {
+      {transformedNodes.map((node) => {
         const isWaypoint = node.type === 'waypoint';
         
         // Skip waypoints if showWaypoints is false
@@ -467,12 +535,15 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
         const color = getAgentColor(agent);
         const isWalking = agent.walking?.active;
         
-        // Validate walking path node indices
-        const fromNode = isWalking && agent.walking.fromNode >= 0 && agent.walking.fromNode < airport.nodes.length
-          ? airport.nodes[agent.walking.fromNode]
+        // Transform agent position
+        const agentPos = transformer.transformPoint(agent.posX, agent.posY);
+        
+        // Validate walking path node indices and get transformed positions
+        const fromNode = isWalking && agent.walking.fromNode >= 0 && agent.walking.fromNode < transformedNodes.length
+          ? transformedNodes[agent.walking.fromNode]
           : null;
-        const toNode = isWalking && agent.walking.toNode >= 0 && agent.walking.toNode < airport.nodes.length
-          ? airport.nodes[agent.walking.toNode]
+        const toNode = isWalking && agent.walking.toNode >= 0 && agent.walking.toNode < transformedNodes.length
+          ? transformedNodes[agent.walking.toNode]
           : null;
         
         return (
@@ -495,8 +566,8 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
               />
             )}
             <circle
-              cx={agent.posX}
-              cy={agent.posY}
+              cx={agentPos.x}
+              cy={agentPos.y}
               r={isSelected ? NODE_VISUAL_RADIUS * 0.7 : NODE_VISUAL_RADIUS * 0.5}
               fill={color}
               stroke={isSelected ? '#fff' : 'transparent'}
@@ -507,8 +578,8 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
             />
             {isSelected && (
               <circle
-                cx={agent.posX}
-                cy={agent.posY}
+                cx={agentPos.x}
+                cy={agentPos.y}
                 r={NODE_VISUAL_RADIUS * 1.3}
                 fill="transparent"
                 stroke={color}

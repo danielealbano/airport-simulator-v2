@@ -73,7 +73,7 @@ export function AgentGrid({ agents, selectedAgentId, onSelectAgent }: AgentGridP
             key={agent.id}
             onClick={() => onSelectAgent(isSelected ? null : agent.id)}
             className={`
-              relative px-2 py-1.5 rounded transition-all duration-150 min-w-[70px]
+              relative px-2 py-1.5 rounded transition-all duration-150 w-[130px]
               ${isSelected 
                 ? 'ring-2 ring-white bg-[var(--bg-tertiary)] scale-105 z-10' 
                 : 'bg-[var(--bg-secondary)] hover:bg-[var(--bg-tertiary)]'}
@@ -99,7 +99,7 @@ export function AgentGrid({ agents, selectedAgentId, onSelectAgent }: AgentGridP
               
               {/* Score */}
               <span 
-                className={`text-xs font-mono ${agent.score >= 0 ? 'text-green-400' : 'text-red-400'}`}
+                className={`text-xs font-mono ml-auto text-right ${agent.score >= 0 ? 'text-green-400' : 'text-red-400'}`}
                 title={`Score: ${agent.score.toFixed(2)}`}
               >
                 {agent.score >= 0 ? '+' : ''}{agent.score.toFixed(1)}
