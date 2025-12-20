@@ -226,6 +226,46 @@ func TestStageProgress_Checkin(t *testing.T) {
 	}
 }
 
+// TestStageProgress_NonProgressActionDoesNotAdvance ensures that non-progress
+// actions (like TalkToPassenger, Wait) don't accidentally advance stage when
+// the agent happens to be at a stage-relevant node.
+func TestStageProgress_NonProgressActionDoesNotAdvance(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, DefaultWeather(), false, config.DefaultRewardCfg())
+	needsCfg := config.DefaultNeedsCfg()
+
+	a := &env.Agents[0]
+	a.Stage = agent.StageToCheckin
+	a.PosNode = a.CheckinNode
+
+	// TalkToPassenger at checkin node should NOT advance stage
+	a.Task = agent.Task{
+		Active:     true,
+		Action:     agent.ActTalkToPassenger,
+		TargetNode: a.CheckinNode, // At checkin but doing non-progress action
+	}
+
+	env.FinishTask(a, needsCfg)
+
+	if a.Stage != agent.StageToCheckin {
+		t.Errorf("non-progress action should not advance stage; expected to_checkin, got %s", a.Stage.String())
+	}
+
+	// Wait at checkin node should also NOT advance stage
+	a.Task = agent.Task{
+		Active:     true,
+		Action:     agent.ActWait,
+		TargetNode: a.CheckinNode,
+	}
+
+	env.FinishTask(a, needsCfg)
+
+	if a.Stage != agent.StageToCheckin {
+		t.Errorf("wait action should not advance stage; expected to_checkin, got %s", a.Stage.String())
+	}
+}
+
 func TestChooseTargetForAction(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)

@@ -153,7 +153,10 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 		a.Needs.Smoke = util.Clamp01(a.Needs.Smoke - needsCfg.SmokeGain)
 	}
 
-	if a.Task.TargetNode >= 0 {
+	// Only check stage progress for PROGRESS actions
+	// Other actions (TalkToPassenger, Wait, etc.) should not advance stage
+	// even if agent happens to be at a stage-relevant node
+	if a.Task.Action == agent.ActProgress && a.Task.TargetNode >= 0 {
 		stageBonus = e.checkStageProgress(a, a.Task.TargetNode)
 	}
 
