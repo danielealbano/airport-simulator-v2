@@ -131,7 +131,6 @@ func TestBroadcastStateMessage(t *testing.T) {
 		NowSec:    100.0,
 		MaxSimSec: 3600.0,
 		Agents:    []AgentDTO{},
-		Weather:   WeatherDTO{Temperature: 20},
 		Metrics:   MetricsDTO{Episode: 5},
 	}
 

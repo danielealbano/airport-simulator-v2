@@ -15,7 +15,6 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/env"
 	"github.com/danielealbano/airport-simulator/pkg/nn"
 	"github.com/danielealbano/airport-simulator/pkg/server"
-	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // NewTrainer creates a new Trainer instance.
@@ -86,11 +85,10 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 	ap, apCfg := t.generateAirport(totalEp)
 
 	// Create environment
-	weather := env.DefaultWeather()
 	simEnv := env.NewEnv(
 		ap, t.TrainCfg.NumAgents, t.seed+int64(totalEp*1337),
 		float32(t.TrainCfg.DepartAfterSec),
-		weather, t.TrainCfg.WalkPath, t.RewardCfg,
+		t.TrainCfg.WalkPath, t.RewardCfg,
 	)
 
 	// Broadcast airport to visualization
@@ -154,7 +152,7 @@ func (t *Trainer) runSimulationLoop(
 		ticksToRun := t.getTicksToRun()
 		for tick := 0; tick < ticksToRun; tick++ {
 			// Tick environment with consistent dt
-			simEnv.Tick(dt, t.NeedsCfg)
+			simEnv.Tick(dt, t.NeedsCfg, t.RewardCfg)
 
 			// Process all agents
 			for i := range simEnv.Agents {
@@ -217,14 +215,9 @@ func (t *Trainer) runSimulationLoop(
 	return epReturn, epDecisions, episodeLosses
 }
 
-// Per-transition reward clipping bounds to prevent extreme values from destabilizing training.
-// This clips the accumulated reward when storing transitions, not per-tick.
-// Allows normal signals (+30 stage bonus, -100 missed flight) to pass through,
-// while capping extreme outliers (prolonged panic accumulating -300+).
-const (
-	MinTransitionReward = -50.0
-	MaxTransitionReward = 50.0
-)
+// RewardScale normalizes rewards before storing in replay buffer.
+// Dividing by 100 keeps values in a reasonable range for training stability.
+const RewardScale = 100.0
 
 // processAgent handles a single agent's tick: rewards, task completion, decisions.
 func (t *Trainer) processAgent(
@@ -376,9 +369,8 @@ func (t *Trainer) handleQueueDecision(
 	abandonedNode := a.Task.TargetNode
 	waitedSec := simEnv.NowSec - a.Task.StartedAtSec
 
-	// Abandon queue
+	// Abandon queue (applies penalty to a.Score internally)
 	penalty := simEnv.AbandonQueue(a, t.RewardCfg)
-	a.Score += penalty
 
 	a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ ABANDONED %s@%d after %.0fs in queue → switching to %s",
 		abandonedAction.String(), abandonedNode, waitedSec, agent.Action(newAct).String()))
@@ -443,6 +435,8 @@ func (t *Trainer) startNewTask(
 				AtSec:      simEnv.NowSec,
 				WaitedSec:  0,
 				Reason:     agent.ReasonQueueFull,
+				NeedsAt:    a.Needs,
+				ScoreAfter: a.Score,
 			})
 			simEnv.StartTask(a, agent.ActWait, a.PosNode)
 			act = agent.ActWait
@@ -474,13 +468,13 @@ func (t *Trainer) addTransition(
 	discSteps := a.PendingT / float32(config.BaseStepSec)
 	disc := powf(float32(t.TrainCfg.Gamma), discSteps)
 
-	// Clip accumulated reward to prevent extreme outliers from dominating training
-	clippedR := util.Clamp32(a.PendingR, MinTransitionReward, MaxTransitionReward)
+	// Scale reward to keep values in a reasonable range for training stability
+	scaledR := a.PendingR / RewardScale
 
 	t.Replay.Add(nn.Transition{
 		S:        a.LastObs,
 		A:        int(a.LastAct),
-		R:        clippedR,
+		R:        scaledR,
 		S2:       s2,
 		Done:     done,
 		Legal2:   legal2,

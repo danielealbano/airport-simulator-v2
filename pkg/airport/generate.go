@@ -77,7 +77,7 @@ func DefaultGenerateCfg() GenerateCfg {
 		CarDrops:       1,
 		TaxiDrops:      1,
 		Entrances:      3,
-		WaypointsZoneO: 10,
+		WaypointsZoneO: 0, // No waypoints needed - drops connect directly to entrances
 
 		// Landside - large enough for all POIs with proper spacing
 		WaypointsZone0: 50,
@@ -93,15 +93,15 @@ func DefaultGenerateCfg() GenerateCfg {
 		Securities: 5,
 		Gates:      8,
 
-		FoodZone0:   3,
-		DrinkZone0:  3,
+		FoodZone0:   5,
+		DrinkZone0:  5,
 		WCZone0:     3,
 		BenchZone0:  4,
 		SocialZone0: 2,
 		CalmZone0:   2,
 
-		FoodZone1:   4,
-		DrinkZone1:  4,
+		FoodZone1:   6,
+		DrinkZone1:  6,
 		WCZone1:     3,
 		BenchZone1:  5,
 		SocialZone1: 2,
@@ -169,10 +169,7 @@ func Generate(cfg GenerateCfg) *Airport {
 		}
 	}
 
-	// Waypoints in outside zone
-	for i := 0; i < cfg.WaypointsZoneO; i++ {
-		addSpacedNode(ZoneOutside, NodeWaypoint)
-	}
+	// Note: No waypoints in outside zone - drops connect directly to entrances
 
 	// Entrances on the border between outside and landside zones
 	// Positioned exactly at the zone border (X = ZOutW)
@@ -367,10 +364,10 @@ func Generate(cfg GenerateCfg) *Airport {
 			return id
 		}
 		for i := 0; i < food; i++ {
-			addSpacedPOI(NodeFood, 2)
+			addSpacedPOI(NodeFood, 5)
 		}
 		for i := 0; i < drink; i++ {
-			addSpacedPOI(NodeDrink, 2)
+			addSpacedPOI(NodeDrink, 5)
 		}
 		for i := 0; i < wc; i++ {
 			addSpacedPOI(NodeWC, 3)
@@ -405,18 +402,16 @@ func Generate(cfg GenerateCfg) *Airport {
 		Adj:   make([][]Edge, len(nodes)),
 	}
 
-	// Connect within zones using KNN
-	buildKNNGraph(airport, ZoneOutside, cfg.KNearest)
+	// Connect within zones using KNN (skip outside - drops connect directly to entrances)
 	buildKNNGraph(airport, ZoneLandside, cfg.KNearest)
 	buildKNNGraph(airport, ZoneAirside, cfg.KNearest)
 
-	// One-way edges: drops → nearest entrance
+	// One-way edges: every drop → every entrance (full connectivity)
 	for _, dropID := range dropNodes {
-		nearest := findNearestNode(airport, dropID, entranceNodes)
-		if nearest >= 0 {
-			d := dist(airport.Nodes[dropID], airport.Nodes[nearest])
+		for _, entranceID := range entranceNodes {
+			d := dist(airport.Nodes[dropID], airport.Nodes[entranceID])
 			airport.Adj[dropID] = append(airport.Adj[dropID], Edge{
-				To:     nearest,
+				To:     entranceID,
 				Length: d,
 				OneWay: true,
 			})

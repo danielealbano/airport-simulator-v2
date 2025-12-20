@@ -110,12 +110,6 @@ func BuildStateDTO(
 		NowSec:    simEnv.NowSec,
 		MaxSimSec: maxSimSec,
 		Agents:    agents,
-		Weather: WeatherDTO{
-			Temperature: simEnv.Weather.Temperature,
-			Rain:        simEnv.Weather.Rain,
-			Snow:        simEnv.Weather.Snow,
-			Humidity:    simEnv.Weather.Humidity,
-		},
 		Metrics: MetricsDTO{
 			Episode:          episode,
 			TotalEpisodes:    totalEpisodes,
@@ -245,7 +239,7 @@ func buildAgentDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) AgentDT
 
 // calculateWalkSpeed returns the agent's current walk speed in m/s.
 func calculateWalkSpeed(a *agent.Agent) float32 {
-	baseSpeed := float32(1.6) * a.AgeModifierWalkSpeed()
+	baseSpeed := env.WalkingSpeedMps * a.AgeModifierWalkSpeed()
 	return baseSpeed * (1 - a.Needs.Tired*0.3)
 }
 
@@ -271,18 +265,23 @@ func calculateAgentPosition(a *agent.Agent, ap *airport.Airport) (float32, float
 
 // buildNeedsDTO creates a NeedsDTO from an agent.
 func buildNeedsDTO(a *agent.Agent) NeedsDTO {
+	return convertNeedsDTO(a.Needs)
+}
+
+// convertNeedsDTO converts an agent.Needs to NeedsDTO.
+func convertNeedsDTO(n agent.Needs) NeedsDTO {
 	return NeedsDTO{
-		Hunger:       a.Needs.Hunger,
-		Thirst:       a.Needs.Thirst,
-		Pee:          a.Needs.Pee,
-		Poo:          a.Needs.Poo,
-		Tired:        a.Needs.Tired,
-		Social:       a.Needs.Social,
-		Panic:        a.Needs.Panic,
-		Smoke:        a.Needs.Smoke,
-		PeeUrgency:   a.Needs.PeeUrgency,
-		PooUrgency:   a.Needs.PooUrgency,
-		TiredUrgency: a.Needs.TiredUrgency,
+		Hunger:       n.Hunger,
+		Thirst:       n.Thirst,
+		Pee:          n.Pee,
+		Poo:          n.Poo,
+		Tired:        n.Tired,
+		Social:       n.Social,
+		Panic:        n.Panic,
+		Smoke:        n.Smoke,
+		PeeUrgency:   n.PeeUrgency,
+		PooUrgency:   n.PooUrgency,
+		TiredUrgency: n.TiredUrgency,
 	}
 }
 
@@ -421,6 +420,8 @@ func buildIncompleteEventsDTO(a *agent.Agent) []IncompleteEventDTO {
 			AtSec:      ev.AtSec,
 			WaitedSec:  ev.WaitedSec,
 			Reason:     string(ev.Reason),
+			NeedsAt:    convertNeedsDTO(ev.NeedsAt),
+			ScoreAfter: ev.ScoreAfter,
 		}
 	}
 	return events
@@ -438,6 +439,7 @@ func buildWalkingEventsDTO(a *agent.Agent) []WalkingEventDTO {
 			TargetNode: ev.TargetNode,
 			StartSec:   ev.StartSec,
 			EndSec:     ev.EndSec,
+			NeedsAt:    convertNeedsDTO(ev.NeedsAt),
 		}
 	}
 	return events

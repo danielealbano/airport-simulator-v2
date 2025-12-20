@@ -99,6 +99,8 @@ export interface IncompleteEventDTO {
   atSec: number;
   waitedSec: number;
   reason: 'abandoned' | 'queue_full' | 'incident';
+  needsAt: NeedsDTO;
+  scoreAfter: number;
 }
 
 // Walking event for timeline visualization
@@ -107,6 +109,7 @@ export interface WalkingEventDTO {
   targetNode: number;
   startSec: number;
   endSec: number; // 0 if still walking
+  needsAt: NeedsDTO;
 }
 
 // Agent data
@@ -137,14 +140,6 @@ export interface AgentDTO {
   walkingEvents?: WalkingEventDTO[];
   incompleteEvents?: IncompleteEventDTO[];
   debugLog?: DebugEntryDTO[];
-}
-
-// Weather conditions
-export interface WeatherDTO {
-  temperature: number;
-  rain: number;
-  snow: number;
-  humidity: number;
 }
 
 // Training metrics
@@ -181,7 +176,6 @@ export interface StateDTO {
   nowSec: number;
   maxSimSec: number;
   agents: AgentDTO[];
-  weather: WeatherDTO;
   metrics: MetricsDTO;
   agentCounts: AgentCountsDTO;
   stats: EpisodeStatsDTO;  // Real-time episode statistics

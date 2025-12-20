@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TimelineEntryDTO, IncompleteEventDTO, WalkingEventDTO } from '../types';
+import type { TimelineEntryDTO, IncompleteEventDTO, WalkingEventDTO, NeedsDTO } from '../types';
 import { getActionDisplayInfo, getProgressInfoByStage } from '../utils/actions';
 import { ScoreChart } from './ScoreChart';
 
@@ -61,6 +61,43 @@ function NeedMiniBar({ value, color }: NeedMiniBarProps) {
         className="h-full rounded-full"
         style={{ width: `${percent}%`, backgroundColor: barColor }}
       />
+    </div>
+  );
+}
+
+// Reusable needs list for tooltips
+const NEEDS_CONFIG = [
+  { key: 'hunger', icon: '🍔', label: 'Hunger', color: '#f97316' },   // Orange-500
+  { key: 'thirst', icon: '💧', label: 'Thirst', color: '#0891b2' },   // Cyan-600
+  { key: 'pee', icon: '🚽', label: 'Pee', color: '#c026d3' },            // Fuchsia-600
+  { key: 'poo', icon: '💩', label: 'Poo', color: '#d97706' },            // Amber-600
+  { key: 'tired', icon: '😴', label: 'Tired', color: '#3b82f6' },      // Blue-500
+  { key: 'social', icon: '💬', label: 'Social', color: '#db2777' },   // Pink-600
+  { key: 'panic', icon: '😰', label: 'Panic', color: '#dc2626' },      // Red-600
+  { key: 'smoke', icon: '🚬', label: 'Smoke', color: '#64748b' },      // Slate-500
+] as const;
+
+interface NeedsBarsProps {
+  needs: NeedsDTO;
+}
+
+function NeedsBars({ needs }: NeedsBarsProps) {
+  return (
+    <div className="space-y-1">
+      {NEEDS_CONFIG.map((cfg) => {
+        const value = needs[cfg.key as keyof NeedsDTO] as number;
+        return (
+          <div key={cfg.key} className="flex items-center gap-1">
+            <span className="text-[10px] w-3">{cfg.icon}</span>
+            <div className="flex-1">
+              <NeedMiniBar value={value} color={cfg.color} />
+            </div>
+            <span className="text-[10px] font-mono text-[var(--text-secondary)] w-7 text-right">
+              {Math.round(value * 100)}%
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -382,23 +419,24 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
                 zIndex: 9999,
               }}
             >
-              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[120px]">
-                <div className="flex items-center gap-1 mb-1">
+              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[140px]">
+                <div className="flex items-center gap-1 mb-1 pb-1 border-b border-[var(--border-color)]">
                   <span className="text-sm">{reasonIcon}</span>
                   <span className="text-xs font-medium" style={{ color: reasonColor }}>
                     {reasonLabel}
                   </span>
                 </div>
-                <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)]">
+                <div className="flex items-center gap-1 text-xs text-[var(--text-secondary)] mb-1">
                   <span>{info.icon}</span>
                   <span>{info.label}</span>
                   <span className="text-[10px]">@{event.targetNode}</span>
                 </div>
                 {(event.reason === 'abandoned' || event.reason === 'incident') && event.waitedSec > 0 && (
-                  <div className="text-[10px] text-[var(--text-secondary)] mt-1">
+                  <div className="text-[10px] text-[var(--text-secondary)] mb-2">
                     Waited: {event.waitedSec.toFixed(0)}s
                   </div>
                 )}
+                {event.needsAt && <NeedsBars needs={event.needsAt} />}
               </div>
             </div>
           );
@@ -424,19 +462,20 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
                 zIndex: 9999,
               }}
             >
-              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[100px]">
-                <div className="flex items-center gap-1 mb-1">
+              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[140px]">
+                <div className="flex items-center gap-1 mb-1 pb-1 border-b border-[var(--border-color)]">
                   <span className="text-sm">🚶</span>
                   <span className="text-xs font-medium text-[var(--text-secondary)]">Walking to</span>
                 </div>
-                <div className="flex items-center gap-1 text-xs">
+                <div className="flex items-center gap-1 text-xs mb-1">
                   <span>{info.icon}</span>
                   <span style={{ color: info.color }}>{info.label}</span>
                   <span className="text-[10px] text-[var(--text-secondary)]">@{event.targetNode}</span>
                 </div>
-                <div className="text-[10px] text-[var(--text-secondary)] mt-1">
+                <div className="text-[10px] text-[var(--text-secondary)] mb-2">
                   {durationSec.toFixed(0)}s {event.endSec === 0 ? '(in progress)' : ''}
                 </div>
+                {event.needsAt && <NeedsBars needs={event.needsAt} />}
               </div>
             </div>
           );
@@ -459,7 +498,7 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
                 zIndex: 9999,
               }}
             >
-              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[120px]">
+              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[140px]">
                 <div className="flex items-center gap-1 mb-1 pb-1 border-b border-[var(--border-color)]">
                   <span className="text-sm">{info.icon}</span>
                   <span className="text-xs font-medium" style={{ color: info.color }}>{info.label}</span>
@@ -467,12 +506,13 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
                 <div className="text-[10px] text-[var(--text-secondary)] mb-1">
                   Involuntary incident
                 </div>
-                <div className="flex items-center justify-between text-[10px]">
+                <div className="flex items-center justify-between text-[10px] mb-2">
                   <span className="text-[var(--text-secondary)]">Score:</span>
                   <span className={`font-mono font-bold ${entry.scoreAfter >= 0 ? 'text-green-400' : 'text-red-400'}`}>
                     {entry.scoreAfter >= 0 ? '+' : ''}{entry.scoreAfter.toFixed(1)}
                   </span>
                 </div>
+                {entry.needsAfter && <NeedsBars needs={entry.needsAfter} />}
               </div>
             </div>
           );
@@ -609,8 +649,8 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
         )}
       </div>
 
-      {/* Score Chart - include incidents for score tracking */}
-      <ScoreChart timeline={timeline} minTime={minStart} maxTime={maxEnd} />
+      {/* Score Chart - include incomplete events (queue abandons, incidents) */}
+      <ScoreChart timeline={timeline} incompleteEvents={incompleteEvents} minTime={minStart} maxTime={maxEnd} />
     </div>
   );
 }

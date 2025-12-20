@@ -11,13 +11,13 @@ import (
 // Observation dimensions
 const (
 	SelfDim   = 32                                    // Dimensions for self entity
-	ActionDim = 5                                     // Dimensions per action entity (simplified)
-	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 32 + 30*5 = 182
+	ActionDim = 7                                     // Dimensions per action entity (dist, queueLen, serviceTime, totalTime, legal, urgency, pad)
+	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 32 + 30*7 = 242
 )
 
 // Observation normalization constants
 const (
-	WalkingSpeedMps   = 1.6   // Average walking speed in meters per second
+	WalkingSpeedMps   = 1.2   // Average walking speed in meters per second
 	MaxQueueLenNorm   = 10.0  // Maximum queue length for normalization
 	MaxQueueWaitSec   = 300.0 // Maximum queue wait time (5 minutes) for normalization
 	MaxServiceTimeSec = 300.0 // Maximum service time (5 minutes) for normalization
@@ -105,7 +105,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	}
 	smokerLevel := a.Profile.SmokerLevel
 
-	// Buffer (4): time_buffer, local_occupancy, weather_comfort, padding
+	// Buffer (4): time_buffer, local_occupancy, padding, padding
 	distToGate := e.Airport.Distance(a.PosNode, a.GateNode)
 	if math.IsInf(float64(distToGate), 1) {
 		distToGate = e.MaxDist
@@ -115,7 +115,6 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	timeBuffer := timeRemaining - etaToGate
 	bufferNorm := util.Clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
 	localOcc := util.Clamp01(float32(e.Queues.Occupancy(a.PosNode)) / MaxQueueLenNorm)
-	weatherComfort := e.Weather.ComfortScore()
 
 	writeSelf([]float32{
 		// Needs (8)
@@ -153,11 +152,11 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		// Buffer (4)
 		bufferNorm,
 		localOcc,
-		weatherComfort,
+		0, // padding (was weather_comfort)
 		0, // padding
 	})
 
-	// === Action candidate entities (30 actions × 5 dims each) ===
+	// === Action candidate entities (30 actions × 7 dims each) ===
 	for actIdx := 0; actIdx < agent.ActionCount; actIdx++ {
 		act := agent.Action(actIdx)
 		target := e.ChooseTargetForAction(a, act)
@@ -169,30 +168,46 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		}
 		distNorm := util.Clamp01(d / e.MaxDist)
 
-		// 2. Total time - walk + queue + service (computed)
-		walkTime := d / WalkingSpeedMps
-		queueTime := float32(0)
+		// 2. Queue length - how many people in queue (helps agent avoid long queues)
+		queueLen := float32(0)
 		if target >= 0 {
-			queueTime = float32(e.Queues.Occupancy(target)) * 30.0 // ~30s per person in queue
+			queueLen = float32(e.Queues.Occupancy(target))
 		}
+		queueLenNorm := util.Clamp01(queueLen / MaxQueueLenNorm)
+
+		// 3. Service time - base service duration for this action (allows runtime changes)
 		serviceTime := act.ServiceTimeSec()
-		totalTime := walkTime + queueTime + serviceTime
+		if target >= 0 && target < len(e.Airport.Nodes) {
+			// Use node's base service time if available (for stage actions)
+			node := e.Airport.Nodes[target]
+			if node.BaseServiceSec > 0 {
+				serviceTime = node.BaseServiceSec
+			}
+		}
+		serviceTimeNorm := util.Clamp01(serviceTime / MaxServiceTimeSec)
+
+		// 4. Total time - walk + queue + service (computed estimate)
+		walkTime := d / WalkingSpeedMps
+		queueWaitTime := queueLen * 30.0 // ~30s per person in queue
+		totalTime := walkTime + queueWaitTime + serviceTime
 		totalTimeNorm := util.Clamp01(totalTime / (5 * 60)) // Normalize to 5 minutes
 
-		// 3. Is legal
+		// 5. Is legal
 		isLegal := float32(0)
 		if legal[actIdx] {
 			isLegal = 1
 		}
 
-		// 4. Need urgency - urgency of need this action addresses
+		// 6. Need urgency - urgency of need this action addresses
 		needUrgency := e.urgencyForAction(a, act)
 
-		// 5. Padding (reserved)
+		// 7. Padding (reserved for future use)
 		padding := float32(0)
 
 		writeAction(actIdx, []float32{
 			distNorm,
+			queueLenNorm,
+			serviceTimeNorm,
 			totalTimeNorm,
 			isLegal,
 			needUrgency,

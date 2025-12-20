@@ -1,24 +1,49 @@
 import { useState } from 'react';
-import type { TimelineEntryDTO } from '../types';
+import type { TimelineEntryDTO, IncompleteEventDTO } from '../types';
+
+interface ScorePoint {
+  time: number;
+  score: number;
+  isIncomplete: boolean;
+  action?: string;
+  reason?: string;
+}
 
 interface ScoreChartProps {
   timeline: TimelineEntryDTO[];
+  incompleteEvents?: IncompleteEventDTO[];
   minTime: number;
   maxTime: number;
 }
 
-export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
-  const [hoveredPoint, setHoveredPoint] = useState<{ index: number; score: number; xPercent: number; yPercent: number } | null>(null);
+export function ScoreChart({ timeline, incompleteEvents, minTime, maxTime }: ScoreChartProps) {
+  const [hoveredPoint, setHoveredPoint] = useState<{ index: number; point: ScorePoint; xPercent: number; yPercent: number } | null>(null);
 
-  if (!timeline || timeline.length === 0) return null;
+  if ((!timeline || timeline.length === 0) && (!incompleteEvents || incompleteEvents.length === 0)) return null;
 
   const padding = { top: 8, bottom: 4 };
 
-  // Build data points: scoreAfter at end of each action
-  const points: { time: number; score: number }[] = timeline.map((entry) => ({
+  // Build data points from timeline (scoreAfter at end of each action)
+  const timelinePoints: ScorePoint[] = (timeline || []).map((entry) => ({
     time: entry.startSec + entry.durationSec,
     score: entry.scoreAfter,
+    isIncomplete: false,
+    action: entry.action,
   }));
+
+  // Build data points from incomplete events (abandoned queues, incidents)
+  const incompletePoints: ScorePoint[] = (incompleteEvents || []).map((event) => ({
+    time: event.atSec,
+    score: event.scoreAfter,
+    isIncomplete: true,
+    action: event.action,
+    reason: event.reason,
+  }));
+
+  // Merge and sort all points by time
+  const points = [...timelinePoints, ...incompletePoints].sort((a, b) => a.time - b.time);
+
+  if (points.length === 0) return null;
 
   // Calculate score bounds (symmetric around zero)
   const scores = points.map((p) => p.score);
@@ -60,6 +85,8 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
   // Build segments with color changes at zero crossings
   const buildColoredSegments = (pts: { time: number; score: number }[]) => {
     const segments: { points: { time: number; score: number }[]; color: string }[] = [];
+    if (pts.length === 0) return segments;
+    
     let currentSegment: { time: number; score: number }[] = [pts[0]];
     let currentColor = pts[0].score >= 0 ? '#22c55e' : '#ef4444';
 
@@ -97,11 +124,21 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
   const segments = buildColoredSegments(points);
   const zeroY = toY(0);
 
+  // Count incomplete events for header
+  const incompleteCount = incompletePoints.length;
+
   return (
     <div className="flex flex-col">
       {/* Label */}
       <div className="flex items-center justify-between mb-0.5">
-        <h4 className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase">Score</h4>
+        <div className="flex items-center gap-2">
+          <h4 className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase">Score</h4>
+          {incompleteCount > 0 && (
+            <span className="text-[8px] font-mono text-amber-400">
+              ({incompleteCount} abandon{incompleteCount > 1 ? 's' : ''})
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-3 text-[8px] font-mono text-[var(--text-secondary)]">
           <span>Min: <span className={rawMin < 0 ? 'text-red-400' : 'text-green-400'}>{rawMin.toFixed(1)}</span></span>
           <span>Max: <span className={rawMax >= 0 ? 'text-green-400' : 'text-red-400'}>{rawMax >= 0 ? '+' : ''}{rawMax.toFixed(1)}</span></span>
@@ -130,7 +167,7 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
             />
           )}
           
-          {/* Curved line segments */}
+          {/* Line segments */}
           {segments.map((seg, i) => (
             <path
               key={i}
@@ -146,12 +183,28 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
           
         </svg>
         
-        {/* Circle markers at each action point (as HTML to avoid SVG stretching) */}
+        {/* Circle markers at each point */}
         {points.map((p, i) => {
           const xPercent = toX(p.time);
-          const yPercent = toY(p.score); // Use same calculation as SVG line
-          const color = p.score >= 0 ? '#4ade80' : '#f87171';
+          const yPercent = toY(p.score);
           
+          if (p.isIncomplete) {
+            // Incomplete events: amber diamond marker
+            return (
+              <div
+                key={`marker-${i}`}
+                className="absolute w-2.5 h-2.5 bg-amber-500 border border-amber-300"
+                style={{
+                  left: `${xPercent}%`,
+                  top: `${yPercent}%`,
+                  transform: 'translate(-50%, -50%) rotate(45deg)',
+                }}
+              />
+            );
+          }
+          
+          // Normal timeline: circle marker
+          const color = p.score >= 0 ? '#4ade80' : '#f87171';
           return (
             <div
               key={`marker-${i}`}
@@ -180,7 +233,7 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
                 top: `${yPercent}%`,
                 transform: 'translate(-50%, -50%)',
               }}
-              onMouseEnter={() => setHoveredPoint({ index: i, score: p.score, xPercent, yPercent })}
+              onMouseEnter={() => setHoveredPoint({ index: i, point: p, xPercent, yPercent })}
               onMouseLeave={() => setHoveredPoint(null)}
             />
           );
@@ -190,9 +243,11 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
         {hoveredPoint && (
           <div
             className={`absolute px-1.5 py-0.5 rounded text-[9px] font-mono font-medium pointer-events-none whitespace-nowrap z-10 ${
-              hoveredPoint.score >= 0 
-                ? 'bg-green-500/90 text-white' 
-                : 'bg-red-500/90 text-white'
+              hoveredPoint.point.isIncomplete
+                ? 'bg-amber-500/90 text-white'
+                : hoveredPoint.point.score >= 0 
+                  ? 'bg-green-500/90 text-white' 
+                  : 'bg-red-500/90 text-white'
             }`}
             style={{
               left: `${Math.max(0, Math.min(100, hoveredPoint.xPercent))}%`,
@@ -200,7 +255,13 @@ export function ScoreChart({ timeline, minTime, maxTime }: ScoreChartProps) {
               transform: 'translate(-50%, -150%)',
             }}
           >
-            {hoveredPoint.score >= 0 ? '+' : ''}{hoveredPoint.score.toFixed(1)}
+            {hoveredPoint.point.isIncomplete && (
+              <span className="mr-1">⚠</span>
+            )}
+            {hoveredPoint.point.score >= 0 ? '+' : ''}{hoveredPoint.point.score.toFixed(1)}
+            {hoveredPoint.point.isIncomplete && hoveredPoint.point.reason && (
+              <span className="ml-1 opacity-75">({hoveredPoint.point.reason})</span>
+            )}
           </div>
         )}
         

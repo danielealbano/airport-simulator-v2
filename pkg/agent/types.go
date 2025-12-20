@@ -215,6 +215,8 @@ type IncompleteEvent struct {
 	AtSec      float32          // When it happened
 	WaitedSec  float32          // Time spent before abandoning/failing
 	Reason     IncompleteReason
+	NeedsAt    Needs            // Needs snapshot when event occurred
+	ScoreAfter float32          // Agent score after the penalty was applied
 }
 
 // WalkingEvent records a walking phase to a target.
@@ -223,6 +225,7 @@ type WalkingEvent struct {
 	TargetNode int     // Destination node
 	StartSec   float32 // When walk started
 	EndSec     float32 // When walk ended (0 if still walking)
+	NeedsAt    Needs   // Needs snapshot when walk started
 }
 
 // Agent represents a passenger in the airport.

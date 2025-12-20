@@ -51,7 +51,7 @@ func DefaultNeedsCfg() NeedsCfg {
 		TiredRatePerSec:  0.6 / (60 * 60),   // ~1.5h to full tired
 		SocialRatePerSec: 0.3 / (60 * 60),   // ~3h to full social need
 		PanicRatePerSec:  0.6 / (60 * 60),   // Base rate, modified by context
-		SmokeRatePerSec:  1.0 / (30 * 60),   // ~30min to full for heavy smoker (scaled by SmokerLevel)
+		SmokeRatePerSec:  1.0 / (60 * 60),   // ~1h to full for heavy smoker (scaled by SmokerLevel)
 
 		// Satisfaction gains
 		EatGain:    0.7,

@@ -58,6 +58,11 @@ type RewardCfg struct {
 
 	// Penalty per second for loitering at gate before boarding opens
 	EarlyGatePenalty float32
+
+	// Incident penalties (one-time penalties for accidents)
+	IncidentPeePenalty      float32 // Penalty for pee accident
+	IncidentPooPenalty      float32 // Penalty for poo accident
+	IncidentCollapsePenalty float32 // Penalty for exhaustion collapse
 }
 
 // DefaultRewardCfg returns sensible default reward configuration.
@@ -91,11 +96,11 @@ func DefaultRewardCfg() RewardCfg {
 		StageBonusCheckin:  15.0,   // Completed check-in
 		StageBonusSecurity: 20.0,   // Passed security (hardest stage)
 		StageBonusGate:     30.0,   // Final boarding - biggest reward
-		MissFlightPenalty:  -100.0, // Massive penalty for missing flight
+		MissFlightPenalty:  -200.0, // Massive penalty for missing flight
 
-		QueueAbandonPOI:     -0.1, // Small penalty for POI queues
-		QueueAbandonCheckin: -1.0, // Major penalty for checkin
-		QueueAbandonGate:    -1.5, // Major penalty for gate
+		QueueAbandonPOI:     -2.0, // Significant penalty for POI queues
+		QueueAbandonCheckin: -5.0, // Major penalty for checkin
+		QueueAbandonGate:    -8.0, // Severe penalty for gate
 
 		// Final state penalty: -5.0 per need above 70% when boarding
 		FinalNeedPenaltyPerUnit: -5.0,
@@ -109,6 +114,10 @@ func DefaultRewardCfg() RewardCfg {
 		StartingScoreExponent: 1.0,
 
 		EarlyGatePenalty: 0.01, // Per-second penalty for waiting at gate before boarding opens
+
+		IncidentPeePenalty:      -100.0, // Severe penalty for pee accident
+		IncidentPooPenalty:      -100.0, // Severe penalty for poo accident
+		IncidentCollapsePenalty: -100.0, // Severe penalty for exhaustion collapse
 	}
 }
 
@@ -205,6 +214,17 @@ func (c RewardCfg) Validate() error {
 	// Early gate penalty should be non-negative
 	if c.EarlyGatePenalty < 0 {
 		return errors.New("EarlyGatePenalty must be non-negative")
+	}
+
+	// Incident penalties should be negative or zero
+	if c.IncidentPeePenalty > 0 {
+		return errors.New("IncidentPeePenalty must be non-positive")
+	}
+	if c.IncidentPooPenalty > 0 {
+		return errors.New("IncidentPooPenalty must be non-positive")
+	}
+	if c.IncidentCollapsePenalty > 0 {
+		return errors.New("IncidentCollapsePenalty must be non-positive")
 	}
 
 	return nil

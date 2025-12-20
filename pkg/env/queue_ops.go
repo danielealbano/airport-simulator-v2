@@ -26,7 +26,7 @@ func (e *Env) CanAbandonQueue(a *agent.Agent) bool {
 	return true
 }
 
-// AbandonQueue removes the agent from their current queue and returns the penalty.
+// AbandonQueue removes the agent from their current queue, applies the penalty, and returns it.
 func (e *Env) AbandonQueue(a *agent.Agent, rewCfg config.RewardCfg) float32 {
 	if !a.IsInQueue() {
 		return 0
@@ -38,7 +38,21 @@ func (e *Env) AbandonQueue(a *agent.Agent, rewCfg config.RewardCfg) float32 {
 	nodeID := a.InQueueNode
 	node := e.Airport.Nodes[nodeID]
 
-	// Record incomplete event before clearing task
+	// Calculate penalty based on node type
+	var penalty float32
+	switch node.Type {
+	case airport.NodeCheckin:
+		penalty = rewCfg.QueueAbandonCheckin
+	case airport.NodeGate:
+		penalty = rewCfg.QueueAbandonGate
+	default:
+		penalty = rewCfg.QueueAbandonPOI
+	}
+
+	// Apply penalty to agent score
+	a.Score += penalty
+
+	// Record incomplete event with updated score
 	waitedSec := e.NowSec - a.Task.StartedAtSec
 	a.IncompleteEvents = append(a.IncompleteEvents, agent.IncompleteEvent{
 		Action:     a.Task.Action,
@@ -46,6 +60,8 @@ func (e *Env) AbandonQueue(a *agent.Agent, rewCfg config.RewardCfg) float32 {
 		AtSec:      e.NowSec,
 		WaitedSec:  waitedSec,
 		Reason:     agent.ReasonAbandoned,
+		NeedsAt:    a.Needs,
+		ScoreAfter: a.Score,
 	})
 
 	// Remove from queue
@@ -58,15 +74,7 @@ func (e *Env) AbandonQueue(a *agent.Agent, rewCfg config.RewardCfg) float32 {
 	a.InQueueNode = -1
 	a.QueueTickCounter = 0
 
-	// Return appropriate penalty based on node type
-	switch node.Type {
-	case airport.NodeCheckin:
-		return rewCfg.QueueAbandonCheckin
-	case airport.NodeGate:
-		return rewCfg.QueueAbandonGate
-	default:
-		return rewCfg.QueueAbandonPOI
-	}
+	return penalty
 }
 
 // QueueWaitedSec returns how long the agent has been waiting in their current queue.

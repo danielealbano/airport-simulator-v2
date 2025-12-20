@@ -101,19 +101,22 @@ type DebugEntryDTO struct {
 
 // IncompleteEventDTO represents an abandoned or failed action.
 type IncompleteEventDTO struct {
-	Action     string  `json:"action"`
-	TargetNode int     `json:"targetNode"`
-	AtSec      float32 `json:"atSec"`
-	WaitedSec  float32 `json:"waitedSec"`
-	Reason     string  `json:"reason"` // "abandoned" or "queue_full"
+	Action     string   `json:"action"`
+	TargetNode int      `json:"targetNode"`
+	AtSec      float32  `json:"atSec"`
+	WaitedSec  float32  `json:"waitedSec"`
+	Reason     string   `json:"reason"` // "abandoned", "queue_full", or "incident"
+	NeedsAt    NeedsDTO `json:"needsAt"`
+	ScoreAfter float32  `json:"scoreAfter"`
 }
 
 // WalkingEventDTO represents a walking phase for timeline visualization.
 type WalkingEventDTO struct {
-	Action     string  `json:"action"`
-	TargetNode int     `json:"targetNode"`
-	StartSec   float32 `json:"startSec"`
-	EndSec     float32 `json:"endSec"` // 0 if still walking
+	Action     string   `json:"action"`
+	TargetNode int      `json:"targetNode"`
+	StartSec   float32  `json:"startSec"`
+	EndSec     float32  `json:"endSec"` // 0 if still walking
+	NeedsAt    NeedsDTO `json:"needsAt"`
 }
 
 // AgentDTO represents an agent for JSON serialization.
@@ -151,14 +154,6 @@ type AgentDTO struct {
 	DebugLog []DebugEntryDTO `json:"debugLog,omitempty"`
 }
 
-// WeatherDTO represents weather conditions.
-type WeatherDTO struct {
-	Temperature float32 `json:"temperature"`
-	Rain        float32 `json:"rain"`
-	Snow        float32 `json:"snow"`
-	Humidity    float32 `json:"humidity"`
-}
-
 // MetricsDTO represents training metrics.
 type MetricsDTO struct {
 	Episode          int     `json:"episode"`
@@ -186,7 +181,6 @@ type StateDTO struct {
 	NowSec      float32         `json:"nowSec"`
 	MaxSimSec   float32         `json:"maxSimSec"`
 	Agents      []AgentDTO      `json:"agents"`
-	Weather     WeatherDTO      `json:"weather"`
 	Metrics     MetricsDTO      `json:"metrics"`
 	AgentCounts AgentCountsDTO  `json:"agentCounts"`
 	Stats       EpisodeStatsDTO `json:"stats"` // Real-time episode statistics

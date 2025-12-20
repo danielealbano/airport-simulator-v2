@@ -21,6 +21,7 @@ func (e *Env) StartWalkingWithPending(a *agent.Agent, toNode int, act agent.Acti
 			TargetNode: toNode,
 			StartSec:   e.NowSec,
 			EndSec:     0, // Will be set when walk ends
+			NeedsAt:    a.Needs,
 		})
 		a.LogDebug(e.NowSec, fmt.Sprintf("walk started: %s → node %d (dist %.1fm)", act.String(), toNode, a.Walking.TotalDist))
 	} else {
@@ -74,7 +75,7 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 		return
 	}
 
-	speed := float32(1.6) * a.AgeModifierWalkSpeed() // m/s base walking speed adjusted for age
+	speed := WalkingSpeedMps * a.AgeModifierWalkSpeed() // m/s base walking speed adjusted for age
 	speed *= 1 - a.Needs.Tired*0.3
 
 	a.Walking.ElapsedSec += dt
@@ -175,6 +176,8 @@ func (e *Env) finishWalking(a *agent.Agent, triggerPending bool) {
 				AtSec:      e.NowSec,
 				WaitedSec:  0, // Didn't wait at all
 				Reason:     agent.ReasonQueueFull,
+				NeedsAt:    a.Needs,
+				ScoreAfter: a.Score,
 			})
 			e.StartTask(a, agent.ActWait, a.PosNode)
 		} else {

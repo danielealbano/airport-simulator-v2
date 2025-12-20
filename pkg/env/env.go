@@ -32,7 +32,6 @@ func NewEpisodeStats() *EpisodeStats {
 type Env struct {
 	Airport  *airport.Airport
 	Agents   []agent.Agent
-	Weather  Weather
 	Queues   *QueueManager
 	Flights  *FlightSchedule
 	Stats    *EpisodeStats
@@ -49,14 +48,13 @@ func pow32(x, y float32) float32 {
 
 // NewEnv creates a new environment.
 // All agents start at time 0, flights depart at departAfterSec.
-func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float32, weather Weather, walkPath bool, rewCfg config.RewardCfg) *Env {
+func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float32, walkPath bool, rewCfg config.RewardCfg) *Env {
 	r := rand.New(rand.NewSource(seed))
 
 	env := &Env{
-		Airport:  ap,
-		Agents:   make([]agent.Agent, numAgents),
-		Weather:  weather,
-		Queues:   NewQueueManager(),
+		Airport: ap,
+		Agents:  make([]agent.Agent, numAgents),
+		Queues:  NewQueueManager(),
 		Stats:    NewEpisodeStats(),
 		NowSec:   0,
 		MaxDist:  ap.EstimateMaxDist(),
@@ -117,7 +115,7 @@ func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float
 }
 
 // Tick advances the simulation by dt seconds.
-func (e *Env) Tick(dt float32, needsCfg config.NeedsCfg) {
+func (e *Env) Tick(dt float32, needsCfg config.NeedsCfg, rewCfg config.RewardCfg) {
 	e.NowSec += dt
 
 	for i := range e.Agents {
@@ -136,16 +134,16 @@ func (e *Env) Tick(dt float32, needsCfg config.NeedsCfg) {
 			continue
 		}
 
-		e.updateNeeds(a, dt, needsCfg)
+		e.updateNeeds(a, dt, needsCfg, rewCfg)
 		e.updateWalking(a, dt)
 		e.updateTask(a, dt)
 		e.checkFlightMissed(a)
 	}
 }
 
-func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
-	panicMod := e.Weather.PanicModifier() * (1 + a.Profile.StressProne*0.5)
-	tiredMod := e.Weather.TiredModifier()
+func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCfg config.RewardCfg) {
+	panicMod := float32(1.0) * (1 + a.Profile.StressProne*0.5)
+	tiredMod := float32(1.0)
 	socialMod := 1.0 - a.Profile.Introvert*0.3
 
 	blockedNeed := agent.NeedIdxNone
@@ -232,7 +230,7 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 	}
 
 	// Update urgency for needs above threshold
-	e.updateUrgency(a, dt, cfg)
+	e.updateUrgency(a, dt, cfg, rewCfg)
 }
 
 // IncidentType represents the type of involuntary incident.
@@ -245,13 +243,13 @@ const (
 )
 
 // updateUrgency checks and updates urgency levels, triggering incidents when needed.
-func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
+func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCfg config.RewardCfg) {
 	// Pee urgency
 	if a.Needs.Pee > cfg.UrgencyThreshold {
 		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.BladderControl)
 		a.Needs.PeeUrgency = util.Clamp01(a.Needs.PeeUrgency + dt*rate)
 		if a.Needs.PeeUrgency >= 1.0 {
-			e.triggerIncident(a, IncidentPee, cfg)
+			e.triggerIncident(a, IncidentPee, cfg, rewCfg)
 		}
 	} else {
 		a.Needs.PeeUrgency = 0
@@ -262,7 +260,7 @@ func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.BowelControl)
 		a.Needs.PooUrgency = util.Clamp01(a.Needs.PooUrgency + dt*rate)
 		if a.Needs.PooUrgency >= 1.0 {
-			e.triggerIncident(a, IncidentPoo, cfg)
+			e.triggerIncident(a, IncidentPoo, cfg, rewCfg)
 		}
 	} else {
 		a.Needs.PooUrgency = 0
@@ -273,7 +271,7 @@ func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.FatigueControl)
 		a.Needs.TiredUrgency = util.Clamp01(a.Needs.TiredUrgency + dt*rate)
 		if a.Needs.TiredUrgency >= 1.0 {
-			e.triggerIncident(a, IncidentCollapse, cfg)
+			e.triggerIncident(a, IncidentCollapse, cfg, rewCfg)
 		}
 	} else {
 		a.Needs.TiredUrgency = 0
@@ -282,8 +280,10 @@ func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 
 // triggerIncident handles an involuntary incident (pee/poo accident or collapse).
 // Forces queue abandonment and task cancellation so the model can decide next action.
-func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg config.NeedsCfg) {
+// Applies a severe penalty to the agent's score.
+func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg config.NeedsCfg, rewCfg config.RewardCfg) {
 	var panicIncrease float32
+	var penalty float32
 	var needSatisfied float32 = 0.9 // Incidents satisfy most of the need
 
 	switch incidentType {
@@ -291,17 +291,21 @@ func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg con
 		a.Needs.Pee = util.Clamp01(a.Needs.Pee - needSatisfied)
 		a.Needs.PeeUrgency = 0
 		panicIncrease = cfg.PeeIncidentPanic
+		penalty = rewCfg.IncidentPeePenalty
 	case IncidentPoo:
 		a.Needs.Poo = util.Clamp01(a.Needs.Poo - needSatisfied)
 		a.Needs.PooUrgency = 0
 		panicIncrease = cfg.PooIncidentPanic
+		penalty = rewCfg.IncidentPooPenalty
 	case IncidentCollapse:
 		a.Needs.Tired = util.Clamp01(a.Needs.Tired - needSatisfied*0.5) // Less effective rest
 		a.Needs.TiredUrgency = 0
 		panicIncrease = cfg.TiredIncidentPanic
+		penalty = rewCfg.IncidentCollapsePenalty
 	}
 
 	a.Needs.Panic = util.Clamp01(a.Needs.Panic + panicIncrease)
+	a.Score += penalty // Apply incident penalty
 
 	// Force leave queue if in one (even security queues)
 	if a.IsInQueue() {
@@ -313,6 +317,8 @@ func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg con
 			AtSec:      e.NowSec,
 			WaitedSec:  waitedSec,
 			Reason:     agent.ReasonIncident,
+			NeedsAt:    a.Needs,
+			ScoreAfter: a.Score,
 		})
 		// Leave the queue
 		if q := e.Queues.Get(a.InQueueNode); q != nil {

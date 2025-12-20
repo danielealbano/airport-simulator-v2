@@ -227,9 +227,8 @@ func TestBuildStateDTO(t *testing.T) {
 	cfg.Seed = 42
 	ap := airport.Generate(cfg)
 
-	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 10, 42, 3600, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 10, 42, 3600, false, rewCfg)
 
 	state := BuildStateDTO(
 		simEnv, ap,
@@ -266,10 +265,6 @@ func TestBuildStateDTO(t *testing.T) {
 		t.Errorf("Active agent count = %d, want 10", state.AgentCounts.Active)
 	}
 
-	// Check weather matches
-	if state.Weather.Temperature != weather.Temperature {
-		t.Errorf("Temperature = %f, want %f", state.Weather.Temperature, weather.Temperature)
-	}
 }
 
 func TestBuildStateDTOAgentPositions(t *testing.T) {
@@ -277,9 +272,8 @@ func TestBuildStateDTOAgentPositions(t *testing.T) {
 	cfg.Seed = 42
 	ap := airport.Generate(cfg)
 
-	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
 
 	state := BuildStateDTO(
 		simEnv, ap,
@@ -332,9 +326,8 @@ func TestBuildTaskDTO_SecurityEntryQueue(t *testing.T) {
 	cfg.Seed = 42
 	ap := airport.Generate(cfg)
 
-	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
 
 	// Find a security entry node
 	secEntries := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeSecurityEntry)
@@ -375,9 +368,8 @@ func TestBuildTaskDTO_CheckinQueue(t *testing.T) {
 	cfg.Seed = 42
 	ap := airport.Generate(cfg)
 
-	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
 
 	// Find a checkin node
 	checkins := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeCheckin)
@@ -416,9 +408,8 @@ func TestBuildTaskDTO_GateQueue(t *testing.T) {
 	cfg.Seed = 42
 	ap := airport.Generate(cfg)
 
-	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
 
 	// Find a gate node
 	gates := ap.GetNodesByTypeZone(airport.ZoneAirside, airport.NodeGate)
@@ -456,9 +447,8 @@ func TestBuildTaskDTO_NoQueueForWaypoint(t *testing.T) {
 	cfg.Seed = 42
 	ap := airport.Generate(cfg)
 
-	weather := env.DefaultWeather()
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, weather, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
 
 	// Find a waypoint node
 	var waypoint int
