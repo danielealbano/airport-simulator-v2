@@ -132,7 +132,7 @@ function formatTime(seconds: number): string {
 export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
   if (!agent) {
     return (
-      <div className="card h-full flex items-center justify-center text-[var(--text-secondary)]">
+      <div className="h-full flex items-center justify-center text-[var(--text-secondary)]">
         <div className="text-center">
           <div className="text-4xl mb-2">👤</div>
           <p className="text-sm">Select an agent on the map</p>
@@ -150,7 +150,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
   const targetNode = agent.task.active ? nodes[agent.task.targetNode] : null;
 
   return (
-    <div className="card h-full overflow-y-auto">
+    <div className="h-full overflow-y-auto">
       {/* Header */}
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold">Agent #{agent.id}</h3>
