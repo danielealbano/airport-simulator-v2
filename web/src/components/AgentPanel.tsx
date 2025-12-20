@@ -112,6 +112,16 @@ function getZoneName(zone: number): string {
   }
 }
 
+function formatNodeType(type: string): string {
+  switch (type) {
+    case 'security_entry':
+    case 'security_exit':
+      return 'Security';
+    default:
+      return type.replace('_', ' ');
+  }
+}
+
 function formatTime(seconds: number): string {
   const mins = Math.floor(Math.abs(seconds) / 60);
   const secs = Math.floor(Math.abs(seconds) % 60);
@@ -211,9 +221,9 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
           <span className="text-xs font-semibold text-[var(--text-secondary)] uppercase">Location</span>
           <div className="flex items-center gap-3">
             {currentNode && (
-              <span className="capitalize">{currentNode.type.replace('_', ' ')}</span>
+              <span className="capitalize">{formatNodeType(currentNode.type)}</span>
             )}
-            <span className="font-mono text-[var(--text-secondary)]">
+            <span className="font-mono text-[10px] text-[var(--text-secondary)] opacity-60">
               ({agent.posX.toFixed(1)}, {agent.posY.toFixed(1)})
             </span>
           </div>
@@ -225,7 +235,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
           Needs
         </h4>
-        <div className="space-y-2">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2">
           <NeedBar label="Hunger" value={agent.needs.hunger} icon="🍔" color="#ef4444" />
           <NeedBar label="Thirst" value={agent.needs.thirst} icon="💧" color="#3b82f6" />
           <NeedBar label="Pee" value={agent.needs.pee} icon="🚽" color="#a855f7" />
@@ -251,7 +261,7 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
             {agent.task.active && (
               <div className="text-xs text-[var(--text-secondary)]">
                 {agent.task.remainSec.toFixed(0)}s remaining
-                {targetNode && ` • ${targetNode.type.replace('_', ' ')}`}
+                {targetNode && ` • ${formatNodeType(targetNode.type)}`}
               </div>
             )}
           </div>

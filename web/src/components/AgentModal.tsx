@@ -79,6 +79,19 @@ function getZoneName(zone: number): string {
   }
 }
 
+function formatTime(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function formatFullTime(seconds: number): string {
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${hrs}:${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+}
+
 export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
@@ -170,6 +183,59 @@ export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
               <div>
                 <span className="text-[var(--text-secondary)]">Gate:</span>
                 <span className="ml-2 font-mono">#{agent.gateNode}</span>
+              </div>
+              <div>
+                <span className="text-[var(--text-secondary)]">Arrived:</span>
+                <span className="ml-2 font-mono">{formatFullTime(agent.arrivesAtSec)}</span>
+              </div>
+              <div>
+                <span className="text-[var(--text-secondary)]">Departs:</span>
+                <span className="ml-2 font-mono">{formatFullTime(agent.departAtSec)}</span>
+              </div>
+            </div>
+            {/* Time analysis */}
+            <div className="mt-3 pt-3 border-t border-[var(--bg-tertiary)]">
+              <div className="grid grid-cols-2 gap-2 text-sm">
+                <div>
+                  <span className="text-[var(--text-secondary)]">Total time:</span>
+                  <span className="ml-2 font-mono">
+                    {formatTime(agent.departAtSec - agent.arrivesAtSec)}
+                  </span>
+                </div>
+                {agent.boarded && agent.boardedAtSec > 0 ? (
+                  <>
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Boarded at:</span>
+                      <span className="ml-2 font-mono">{formatFullTime(agent.boardedAtSec)}</span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Time used:</span>
+                      <span className="ml-2 font-mono">
+                        {formatTime(agent.boardedAtSec - agent.arrivesAtSec)}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[var(--text-secondary)]">Buffer left:</span>
+                      <span
+                        className={`ml-2 font-mono font-bold ${
+                          agent.departAtSec - agent.boardedAtSec < 300
+                            ? 'text-red-400'
+                            : agent.departAtSec - agent.boardedAtSec < 600
+                            ? 'text-orange-400'
+                            : agent.departAtSec - agent.boardedAtSec < 900
+                            ? 'text-yellow-400'
+                            : 'text-green-400'
+                        }`}
+                      >
+                        {formatTime(agent.departAtSec - agent.boardedAtSec)}
+                      </span>
+                    </div>
+                  </>
+                ) : agent.missed ? (
+                  <div className="col-span-2">
+                    <span className="text-red-400 text-xs">❌ Missed flight</span>
+                  </div>
+                ) : null}
               </div>
             </div>
           </div>

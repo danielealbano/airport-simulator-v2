@@ -53,6 +53,22 @@ function getStageColor(agent: AgentDTO): string {
   }
 }
 
+function formatTime(seconds: number): string {
+  const mins = Math.floor(seconds / 60);
+  const secs = Math.floor(seconds % 60);
+  return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+function getTimeBufferInfo(agent: AgentDTO): { buffer: number; color: string } | null {
+  if (!agent.boarded || agent.boardedAtSec <= 0) return null;
+  const buffer = agent.departAtSec - agent.boardedAtSec;
+  let color = '#22c55e'; // green - plenty of time
+  if (buffer < 300) color = '#ef4444';       // red - less than 5 min
+  else if (buffer < 600) color = '#f97316';  // orange - less than 10 min
+  else if (buffer < 900) color = '#eab308';  // yellow - less than 15 min
+  return { buffer, color };
+}
+
 export function EpisodeModal({ episode, onClose }: EpisodeModalProps) {
   const [selectedAgent, setSelectedAgent] = useState<AgentDTO | null>(null);
 
@@ -185,6 +201,7 @@ export function EpisodeModal({ episode, onClose }: EpisodeModalProps) {
               <div className="flex flex-wrap gap-1">
                 {agents.map((agent) => {
                   const color = getStageColor(agent);
+                  const bufferInfo = getTimeBufferInfo(agent);
                   return (
                     <button
                       key={agent.id}
@@ -206,6 +223,11 @@ export function EpisodeModal({ episode, onClose }: EpisodeModalProps) {
                           {agent.score >= 0 ? '+' : ''}{agent.score.toFixed(1)}
                         </span>
                       </div>
+                      {bufferInfo && (
+                        <div className="text-xs font-mono mt-0.5" style={{ color: bufferInfo.color }}>
+                          ⏱ {formatTime(bufferInfo.buffer)}
+                        </div>
+                      )}
                     </button>
                   );
                 })}

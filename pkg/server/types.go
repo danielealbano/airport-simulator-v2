@@ -94,6 +94,7 @@ type AgentDTO struct {
 	Done         bool         `json:"done"`
 	Missed       bool         `json:"missed"`
 	Boarded      bool         `json:"boarded"`
+	BoardedAtSec float32      `json:"boardedAtSec"` // Sim time when agent boarded
 	Score        float32      `json:"score"`
 	// Interpolated position for smooth rendering
 	PosX float32 `json:"posX"`

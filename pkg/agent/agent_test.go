@@ -84,14 +84,14 @@ func TestActionRequiresPOI(t *testing.T) {
 
 func TestActionServiceTime(t *testing.T) {
 	// Just verify some actions have expected times
-	if ActFood.ServiceTimeSec() != 60 {
-		t.Error("food should take 60s")
+	if ActFood.ServiceTimeSec() != 180 {
+		t.Errorf("food should take 180s, got %v", ActFood.ServiceTimeSec())
 	}
-	if ActPee.ServiceTimeSec() != 15 {
-		t.Error("pee should take 15s")
+	if ActPee.ServiceTimeSec() != 45 {
+		t.Errorf("pee should take 45s, got %v", ActPee.ServiceTimeSec())
 	}
-	if ActPoo.ServiceTimeSec() != 30 {
-		t.Error("poo should take 30s")
+	if ActPoo.ServiceTimeSec() != 120 {
+		t.Errorf("poo should take 120s, got %v", ActPoo.ServiceTimeSec())
 	}
 }
 

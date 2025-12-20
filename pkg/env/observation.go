@@ -20,7 +20,7 @@ const (
 	WalkingSpeedMps       = 1.6     // Average walking speed in meters per second
 	MaxQueueLenNorm       = 10.0    // Maximum queue length for normalization
 	MaxQueueWaitSec       = 300.0   // Maximum queue wait time (5 minutes) for normalization
-	MaxServiceTimeSec     = 180.0   // Maximum service time (3 minutes) for normalization
+	MaxServiceTimeSec     = 300.0   // Maximum service time (5 minutes) for normalization
 	UrgentDepartureWindow = 10 * 60 // 10 minutes before departure = urgent
 )
 

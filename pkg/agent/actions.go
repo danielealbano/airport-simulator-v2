@@ -117,33 +117,33 @@ func (a Action) ServiceTimeSec() float32 {
 	case ActProgress:
 		return 0 // Just travel time
 	case ActFood:
-		return 60
+		return 180 // 3 min quick bite
 	case ActDrink:
-		return 30
+		return 90 // 1.5 min
 	case ActPee:
-		return 15 // At WC
+		return 45 // At urinal
 	case ActPoo:
-		return 30 // At WC stall
+		return 120 // 2 min at stall
 	case ActPeeOnGround:
-		return 7.5
+		return 20
 	case ActPooOnGround:
-		return 15
+		return 45
 	case ActBench:
-		return 60
+		return 180 // 3 min rest
 	case ActSocial:
-		return 60
+		return 180 // 3 min socializing
 	case ActCalm:
-		return 30
+		return 120 // 2 min relaxation
 	case ActSmoke:
-		return 45 // One cigarette
+		return 180 // 3 min cigarette
 	case ActSleepOnGround:
-		return 60
+		return 300 // 5 min nap
 	case ActTalkToPassenger:
-		return 30
+		return 90 // 1.5 min chat
 	case ActWait:
-		return 2.5
+		return 5
 	default:
-		return 2.5
+		return 5
 	}
 }
 

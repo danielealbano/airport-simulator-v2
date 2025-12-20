@@ -39,8 +39,17 @@ train: build-backend
 	./dist/train --episodes=200 --agents=64 --out=./runs/full
 
 # Training with visualization enabled
+# Tuned for stability: larger replay, slower eps decay, smoother target updates, lower LR
 train-viz: build
-	./dist/train --episodes=200 --agents=64 --eps-decay-episodes=150 --replay=20000 --batch=64 --out=./runs/viz --viz --viz-port=8080 --walk-path
+	./dist/train --episodes=350 --agents=64 \
+		--replay=50000 \
+		--eps-start=0.7 --eps-end=0.10 --eps-decay-episodes=250 \
+		--target-every=500 \
+		--lr=0.0005 \
+		--batch=64 \
+		--max-sim-sec=7200 \
+		--depart-after-sec=7200 \
+		--out=./runs/viz --viz --viz-port=8080 --walk-path
 
 # Quick training with visualization
 train-quick-viz: build
@@ -48,7 +57,13 @@ train-quick-viz: build
 
 # Resume training from last checkpoint with visualization
 resume-viz: build
-	./dist/train --resume --episodes=500 --agents=128 --eps-decay-episodes=400 --replay=40000 --batch=128 --out=./runs/viz --viz --viz-port=8080 --walk-path
+	./dist/train --resume --episodes=500 --agents=64 \
+		--replay=50000 \
+		--eps-start=0.7 --eps-end=0.15 --eps-decay-episodes=250 \
+		--target-every=500 \
+		--lr=0.0005 \
+		--batch=64 \
+		--out=./runs/viz --viz --viz-port=8080 --walk-path
 
 # Resume training from last checkpoint (no visualization)
 resume: build-backend

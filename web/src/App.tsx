@@ -153,12 +153,12 @@ function App() {
         {/* Top section: 3 columns (1/3 height) */}
         <div className="h-1/3 flex overflow-hidden min-h-0">
           {/* Left: General Info */}
-          <aside className="w-80 p-3 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
+          <aside className="w-72 p-3 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
             <InfoPanel state={state} />
           </aside>
 
           {/* Center: Agents List */}
-          <main className="flex-1 p-3 overflow-hidden flex flex-col min-w-0">
+          <main className="flex-1 min-w-[400px] p-3 overflow-hidden flex flex-col">
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase">
                 Agents ({state?.agentCounts.total ?? 0})
@@ -188,7 +188,7 @@ function App() {
           </main>
 
           {/* Right: Agent Details */}
-          <aside className="w-96 p-3 border-l border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
+          <aside className="w-80 p-3 border-l border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
             <AgentPanel
               agent={selectedAgent}
               nodes={airport?.nodes ?? []}

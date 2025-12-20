@@ -42,7 +42,8 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 		q := e.Queues.GetOrCreate(targetNode, node.Capacity)
 		q.Join(a.ID, e.NowSec)
 
-		waitTime := q.WaitTime(a.ID, node.BaseServiceSec)
+		// Use action's service time for queue wait calculation (unified)
+		waitTime := q.WaitTime(a.ID, serviceSec)
 		serviceSec += waitTime
 
 		// Track queue membership for abandonment
@@ -185,6 +186,7 @@ func (e *Env) checkStageProgress(a *agent.Agent, nodeID int) float32 {
 			if e.NowSec >= a.DepartAtSec-BoardingWindowSec && !a.HasCriticalNeed() {
 				a.Stage = agent.StageDone
 				a.Boarded = true
+				a.BoardedAtSec = e.NowSec
 				a.Done = true
 			}
 			// else: agent waits at gate, can do other actions nearby

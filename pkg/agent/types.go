@@ -218,10 +218,11 @@ type Agent struct {
 	Task    Task
 
 	// Outcome
-	Done    bool
-	Missed  bool
-	Boarded bool
-	Score   float32
+	Done         bool
+	Missed       bool
+	Boarded      bool
+	BoardedAtSec float32 // Sim time when agent successfully boarded
+	Score        float32
 
 	// Queue abandonment tracking
 	QueueTickCounter int // Ticks since last queue decision point

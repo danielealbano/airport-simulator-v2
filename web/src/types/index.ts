@@ -91,6 +91,7 @@ export interface AgentDTO {
   done: boolean;
   missed: boolean;
   boarded: boolean;
+  boardedAtSec: number;
   score: number;
   posX: number;
   posY: number;

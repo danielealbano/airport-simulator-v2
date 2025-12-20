@@ -90,7 +90,7 @@ func DefaultGenerateCfg() GenerateCfg {
 		Z1H:            320,
 
 		Checkins:   8,
-		Securities: 3,
+		Securities: 5,
 		Gates:      8,
 
 		FoodZone0:   3,
@@ -358,35 +358,35 @@ func Generate(cfg GenerateCfg) *Airport {
 	}
 
 	// POIs helper - places POIs with spacing constraints
+	// Note: POI service times are now defined in agent.Action.ServiceTimeSec()
 	addPOIs := func(z Zone, food, drink, wc, bench, social, calm int) {
-		addSpacedPOI := func(t NodeType, serviceSec float32, cap int) int {
+		addSpacedPOI := func(t NodeType, cap int) int {
 			id := addSpacedNode(z, t)
 			if id >= 0 {
-				nodes[id].BaseServiceSec = serviceSec
 				nodes[id].Capacity = cap
 			}
 			return id
 		}
 		for i := 0; i < food; i++ {
-			id := addSpacedPOI(NodeFood, 120, 2)
+			id := addSpacedPOI(NodeFood, 2)
 			if id >= 0 {
 				nodes[id].Cuisine = int8(r.Intn(CuisineCount)) // Random cuisine type
 			}
 		}
 		for i := 0; i < drink; i++ {
-			addSpacedPOI(NodeDrink, 60, 2)
+			addSpacedPOI(NodeDrink, 2)
 		}
 		for i := 0; i < wc; i++ {
-			addSpacedPOI(NodeWC, 60, 3)
+			addSpacedPOI(NodeWC, 3)
 		}
 		for i := 0; i < bench; i++ {
-			addSpacedPOI(NodeBench, 180, 10)
+			addSpacedPOI(NodeBench, 10)
 		}
 		for i := 0; i < social; i++ {
-			addSpacedPOI(NodeSocialSpot, 120, 8)
+			addSpacedPOI(NodeSocialSpot, 8)
 		}
 		for i := 0; i < calm; i++ {
-			addSpacedPOI(NodeCalmSpot, 60, 6)
+			addSpacedPOI(NodeCalmSpot, 6)
 		}
 	}
 
@@ -394,10 +394,10 @@ func Generate(cfg GenerateCfg) *Airport {
 	addPOIs(ZoneAirside, cfg.FoodZone1, cfg.DrinkZone1, cfg.WCZone1, cfg.BenchZone1, cfg.SocialZone1, cfg.CalmZone1)
 
 	// Smoking areas (1 per zone, landside and airside only)
+	// Note: Smoking service time is defined in agent.ActSmoke.ServiceTimeSec()
 	addSmokingArea := func(z Zone) {
 		id := addSpacedNode(z, NodeSmokingArea)
 		if id >= 0 {
-			nodes[id].BaseServiceSec = 90
 			nodes[id].Capacity = 8
 		}
 	}

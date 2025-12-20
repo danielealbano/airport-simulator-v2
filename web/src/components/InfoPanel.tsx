@@ -42,9 +42,8 @@ export function InfoPanel({ state }: InfoPanelProps) {
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">Training</h4>
         <div className="space-y-1">
           <Stat label="Episode" value={metrics ? `${metrics.episode}/${metrics.totalEpisodes}` : '-'} />
-          <Stat label="Phase" value={metrics?.phase ?? '-'} />
           <Stat label="Epsilon" value={metrics?.epsilon?.toFixed(3) ?? '-'} />
-          <Stat label="Return" value={metrics?.episodeReturn?.toFixed(2) ?? '-'} />
+          <Stat label="Return / Loss" value={metrics ? `${metrics.episodeReturn?.toFixed(1) ?? '-'} / ${metrics.avgLoss?.toFixed(4) ?? '-'}` : '-'} />
         </div>
         {metrics && (
           <div className="mt-2">
@@ -64,51 +63,36 @@ export function InfoPanel({ state }: InfoPanelProps) {
         )}
       </div>
 
-      {/* Agent Stats */}
+      {/* Agent Stats - Compact */}
       <div>
         <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">Agents</h4>
-        <div className="space-y-1">
-          <Stat label="Total" value={counts?.total ?? '-'} />
-          <Stat label="Pending" value={counts?.pending ?? '-'} />
-          <Stat label="Active" value={counts?.active ?? '-'} />
-          <Stat label="Boarded" value={counts?.boarded ?? '-'} />
-          <Stat label="Missed" value={counts?.missed ?? '-'} />
+        <div className="flex items-center gap-3 text-xs">
+          <span title="Pending" className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-gray-500" />
+            <span className="font-mono">{counts?.pending ?? '-'}</span>
+          </span>
+          <span title="Active" className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-blue-500" />
+            <span className="font-mono">{counts?.active ?? '-'}</span>
+          </span>
+          <span title="Boarded" className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-green-500" />
+            <span className="font-mono">{counts?.boarded ?? '-'}</span>
+          </span>
+          <span title="Missed" className="flex items-center gap-1">
+            <span className="w-2 h-2 rounded-full bg-red-500" />
+            <span className="font-mono">{counts?.missed ?? '-'}</span>
+          </span>
+          <span className="text-[var(--text-secondary)] ml-auto">/{counts?.total ?? '-'}</span>
         </div>
         {counts && counts.total > 0 && (
-          <div className="mt-2 flex gap-0.5 h-2">
-            <div
-              className="bg-gray-500 rounded-sm transition-all"
-              style={{ width: `${(counts.pending / counts.total) * 100}%` }}
-              title="Pending"
-            />
-            <div
-              className="bg-blue-500 rounded-sm transition-all"
-              style={{ width: `${(counts.active / counts.total) * 100}%` }}
-              title="Active"
-            />
-            <div
-              className="bg-green-500 rounded-sm transition-all"
-              style={{ width: `${(counts.boarded / counts.total) * 100}%` }}
-              title="Boarded"
-            />
-            <div
-              className="bg-red-500 rounded-sm transition-all"
-              style={{ width: `${(counts.missed / counts.total) * 100}%` }}
-              title="Missed"
-            />
+          <div className="mt-2 flex gap-0.5 h-1.5">
+            <div className="bg-gray-500 rounded-sm transition-all" style={{ width: `${(counts.pending / counts.total) * 100}%` }} />
+            <div className="bg-blue-500 rounded-sm transition-all" style={{ width: `${(counts.active / counts.total) * 100}%` }} />
+            <div className="bg-green-500 rounded-sm transition-all" style={{ width: `${(counts.boarded / counts.total) * 100}%` }} />
+            <div className="bg-red-500 rounded-sm transition-all" style={{ width: `${(counts.missed / counts.total) * 100}%` }} />
           </div>
         )}
-      </div>
-
-      {/* DQN Stats */}
-      <div>
-        <h4 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">DQN</h4>
-        <div className="space-y-1">
-          <Stat label="Decisions" value={metrics?.decisions ?? '-'} />
-          <Stat label="Replay" value={metrics?.replayBufferSize ?? '-'} />
-          <Stat label="Train Steps" value={metrics?.trainSteps ?? '-'} />
-          <Stat label="Avg Loss" value={metrics?.avgLoss?.toFixed(6) ?? '-'} />
-        </div>
       </div>
 
       {/* Episode Stats */}

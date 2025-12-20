@@ -71,7 +71,7 @@ func main() {
 		kNN = flag.Int("knn", 5, "k-nearest edges per node")
 
 		checkins   = flag.Int("checkins", 8, "checkin desks")
-		securities = flag.Int("securities", 3, "security checkpoints")
+		securities = flag.Int("securities", 5, "security checkpoints")
 		gates      = flag.Int("gates", 8, "gates")
 
 		food0   = flag.Int("food0", 4, "food stalls zone0")
