@@ -12,7 +12,7 @@ function App() {
   const { connected, airport, state, episodes, settings, pause, setSpeed } = useSimulation();
   const [selectedAgentId, setSelectedAgentId] = useState<number | null>(null);
   const [isPaused, setIsPaused] = useState(false);
-  const [speedValue, setSpeedValue] = useState(50);
+  const [speedValue, setSpeedValue] = useState(20);
   const [darkMode, setDarkMode] = useState(true);
   const [showHistoryPanel, setShowHistoryPanel] = useState(false);
   const [selectedEpisode, setSelectedEpisode] = useState<EpisodeMessage | null>(null);
@@ -130,7 +130,7 @@ function App() {
             <input
               type="range"
               min="0.1"
-              max="50"
+              max="20"
               step="0.1"
               value={speedValue}
               onChange={(e) => handleSpeedChange(parseFloat(e.target.value))}
@@ -152,7 +152,7 @@ function App() {
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden min-h-0">
         {/* Top row: Training info + Agents list */}
-        <div className="h-80 flex overflow-hidden shrink-0 border-b border-[var(--bg-tertiary)]">
+        <div className="h-52 flex overflow-hidden shrink-0 border-b border-[var(--bg-tertiary)]">
           {/* Left: Training Info */}
           <aside className="w-64 p-2 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden shrink-0">
             <InfoPanel state={state} />
@@ -194,7 +194,7 @@ function App() {
         </div>
 
         {/* Middle row: Agent Detail (3 columns) */}
-        <div className="h-44 p-2 border-b border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] shrink-0" style={{ overflow: 'visible' }}>
+        <div className="h-64 p-2 border-b border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] shrink-0" style={{ overflow: 'visible' }}>
           <AgentPanel
             agent={selectedAgent}
             nodes={airport?.nodes ?? []}

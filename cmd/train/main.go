@@ -91,7 +91,7 @@ func main() {
 		// Visualization server
 		vizPort    = flag.Int("viz-port", 8080, "visualization server port")
 		vizEnabled = flag.Bool("viz", false, "enable visualization server")
-		vizSpeed   = flag.Float64("speed", 50.0, "simulation speed multiplier (1-50)")
+		vizSpeed   = flag.Float64("speed", 20.0, "simulation speed multiplier (1-20)")
 
 		// Walking mode
 		walkPath = flag.Bool("walk-path", false, "walk through waypoints instead of direct")

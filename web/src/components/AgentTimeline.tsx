@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { TimelineEntryDTO } from '../types';
 import { getActionDisplayInfo, getProgressInfoByStage } from '../utils/actions';
+import { ScoreChart } from './ScoreChart';
 
 interface AgentTimelineProps {
   timeline: TimelineEntryDTO[];
@@ -32,6 +33,19 @@ function formatTime(seconds: number): string {
   const mins = Math.floor(seconds / 60);
   const secs = Math.floor(seconds % 60);
   return `${mins}:${secs.toString().padStart(2, '0')}`;
+}
+
+// Zone colors based on stage - matches MapView zone colors
+const ZONE_COLORS: Record<string, { color: string; label: string }> = {
+  to_entrance: { color: '#9ca3af', label: 'Outside' },     // gray
+  to_checkin: { color: '#3b82f6', label: 'Landside' },     // blue
+  to_security: { color: '#3b82f6', label: 'Landside' },    // blue
+  to_gate: { color: '#22c55e', label: 'Airside' },         // green
+  done: { color: '#a855f7', label: 'Boarded' },            // purple
+};
+
+function getZoneInfo(stage: string): { color: string; label: string } {
+  return ZONE_COLORS[stage] || { color: '#6b7280', label: 'Unknown' };
 }
 
 interface NeedMiniBarProps {
@@ -157,9 +171,9 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
     `repeating-linear-gradient(45deg, ${color}, ${color} 2px, transparent 2px, transparent 6px)`;
 
   return (
-    <div className="space-y-1" style={{ overflow: 'visible' }}>
+    <div className="flex flex-col gap-1 h-full" style={{ overflow: 'visible' }}>
       {/* Timeline bar visualization */}
-      <div className="relative h-5 bg-[var(--bg-tertiary)] rounded-md" style={{ overflow: 'visible' }}>
+      <div className="relative h-5 bg-[var(--bg-tertiary)] rounded-md shrink-0" style={{ overflow: 'visible' }}>
         {timeline.map((entry, i) => {
           const info = getEntryDisplayInfo(entry);
           const left = ((entry.startSec - minStart) / totalRange) * 100;
@@ -169,13 +183,20 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
             : 0;
           const serviceWidth = totalWidth - queueWidth;
           
+          // Stage progression actions (instant transitions) should render on top with wider min width
+          const isStageAction = ['enter_airport', 'checkin', 'security_entry', 'board'].includes(entry.action);
+          const zIndex = isStageAction ? 10 : 1;
+          const minWidth = isStageAction ? 1.5 : 0.5; // Wider minimum for milestones
+          const actualWidth = Math.max(minWidth, (entry.durationSec / totalRange) * 100);
+          
           return (
             <div
               key={i}
               className="absolute h-full cursor-pointer transition-opacity hover:opacity-80"
               style={{
                 left: `${left}%`,
-                width: `${totalWidth}%`,
+                width: `${actualWidth}%`,
+                zIndex,
               }}
               onMouseEnter={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
@@ -187,27 +208,37 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
                 onHoverNode?.(null);
               }}
             >
-              {/* Queue time - diagonal stripes */}
-              {queueWidth > 0 && (
-                <div
-                  className="absolute left-0 h-full"
-                  style={{
-                    width: `${(queueWidth / totalWidth) * 100}%`,
-                    background: stripePattern(info.color),
-                    backgroundColor: `${info.color}40`,
-                  }}
-                />
-              )}
-              {/* Service time - solid */}
-              {serviceWidth > 0 && (
-                <div
-                  className="absolute h-full"
-                  style={{
-                    left: `${(queueWidth / totalWidth) * 100}%`,
-                    width: `${(serviceWidth / totalWidth) * 100}%`,
-                    backgroundColor: info.color,
-                  }}
-                />
+              {/* Stage milestone - full colored block with white left accent */}
+              {isStageAction ? (
+                <>
+                  <div className="absolute inset-0" style={{ backgroundColor: info.color }} />
+                  <div className="absolute left-0 h-full w-0.5" style={{ backgroundColor: '#fff' }} />
+                </>
+              ) : (
+                <>
+                  {/* Queue time - diagonal stripes */}
+                  {queueWidth > 0 && (
+                    <div
+                      className="absolute left-0 h-full"
+                      style={{
+                        width: `${(queueWidth / actualWidth) * 100}%`,
+                        background: stripePattern(info.color),
+                        backgroundColor: `${info.color}40`,
+                      }}
+                    />
+                  )}
+                  {/* Service time - solid */}
+                  {serviceWidth > 0 && (
+                    <div
+                      className="absolute h-full"
+                      style={{
+                        left: `${(queueWidth / actualWidth) * 100}%`,
+                        width: `${(serviceWidth / actualWidth) * 100}%`,
+                        backgroundColor: info.color,
+                      }}
+                    />
+                  )}
+                </>
               )}
             </div>
           );
@@ -234,12 +265,143 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: Age
         )}
       </div>
 
-      {/* Time markers */}
-      <div className="flex justify-between text-[10px] text-[var(--text-secondary)] font-mono">
+      {/* Zone strip - shows stage/zone over time (continuous, zone changes at action END) */}
+      <div className="relative h-1.5 bg-[var(--bg-tertiary)] rounded-sm overflow-hidden shrink-0">
+        {timeline.map((entry, i) => {
+          // Zone DURING action uses PREVIOUS action's stageAfter (zone changes at action end)
+          const prevStage = i > 0 ? timeline[i - 1].stageAfter : 'to_entrance';
+          const zoneInfo = getZoneInfo(prevStage);
+          
+          const entryEnd = entry.startSec + entry.durationSec;
+          // This segment covers from action start to action end
+          let segmentEnd = entryEnd;
+          
+          // Clip to current time if nowSec is defined (don't show future)
+          if (nowSec !== undefined) {
+            segmentEnd = Math.min(segmentEnd, nowSec);
+          }
+          
+          // Skip segments that would start after nowSec
+          if (nowSec !== undefined && entry.startSec > nowSec) {
+            return null;
+          }
+          
+          const left = ((entry.startSec - minStart) / totalRange) * 100;
+          const width = Math.max(0.5, ((segmentEnd - entry.startSec) / totalRange) * 100);
+          
+          return (
+            <div
+              key={`zone-${i}`}
+              className="absolute h-full"
+              style={{
+                left: `${left}%`,
+                width: `${width}%`,
+                backgroundColor: zoneInfo.color,
+              }}
+              title={zoneInfo.label}
+            />
+          );
+        })}
+        {/* Gap segments between actions - use previous action's stageAfter */}
+        {timeline.map((entry, i) => {
+          if (i === timeline.length - 1) return null; // No gap after last action
+          
+          const entryEnd = entry.startSec + entry.durationSec;
+          const nextStart = timeline[i + 1].startSec;
+          if (nextStart <= entryEnd) return null; // No gap
+          
+          // Gap uses current action's stageAfter (zone after action completed)
+          const zoneInfo = getZoneInfo(entry.stageAfter);
+          
+          let segmentEnd = nextStart;
+          
+          // Clip to current time if nowSec is defined
+          if (nowSec !== undefined) {
+            segmentEnd = Math.min(segmentEnd, nowSec);
+          }
+          
+          // Skip if gap starts after nowSec
+          if (nowSec !== undefined && entryEnd > nowSec) {
+            return null;
+          }
+          
+          const left = ((entryEnd - minStart) / totalRange) * 100;
+          const width = Math.max(0.5, ((segmentEnd - entryEnd) / totalRange) * 100);
+          
+          return (
+            <div
+              key={`gap-${i}`}
+              className="absolute h-full"
+              style={{
+                left: `${left}%`,
+                width: `${width}%`,
+                backgroundColor: zoneInfo.color,
+              }}
+              title={zoneInfo.label}
+            />
+          );
+        })}
+        {/* Trailing segment after last action until nowSec */}
+        {timeline.length > 0 && nowSec !== undefined && (() => {
+          const lastEntry = timeline[timeline.length - 1];
+          const lastEnd = lastEntry.startSec + lastEntry.durationSec;
+          if (lastEnd >= nowSec) return null;
+          
+          const zoneInfo = getZoneInfo(lastEntry.stageAfter);
+          const left = ((lastEnd - minStart) / totalRange) * 100;
+          const width = ((nowSec - lastEnd) / totalRange) * 100;
+          
+          return (
+            <div
+              className="absolute h-full"
+              style={{
+                left: `${left}%`,
+                width: `${width}%`,
+                backgroundColor: zoneInfo.color,
+              }}
+              title={zoneInfo.label}
+            />
+          );
+        })()}
+        {/* Current time marker for zone strip */}
+        {nowSec !== undefined && nowSec > minStart && nowSec <= maxEnd && (
+          <div
+            className="absolute h-full w-0.5 bg-white/70 pointer-events-none"
+            style={{ left: `${((nowSec - minStart) / totalRange) * 100}%` }}
+          />
+        )}
+      </div>
+
+      {/* Time markers + zone legend */}
+      <div className="flex justify-between items-center text-[10px] text-[var(--text-secondary)] font-mono shrink-0">
         <span>{formatTime(minStart)}</span>
-        <span>{timeline.length} actions • {formatDuration(lastActionEnd - minStart)}</span>
+        <div className="flex items-center gap-2">
+          <span>{timeline.length} actions</span>
+          <span className="text-[var(--text-secondary)]/50">•</span>
+          <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-0.5">
+              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#9ca3af' }} />
+              <span className="text-[8px]">Outside</span>
+            </div>
+            <div className="flex items-center gap-0.5">
+              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#3b82f6' }} />
+              <span className="text-[8px]">Landside</span>
+            </div>
+            <div className="flex items-center gap-0.5">
+              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#22c55e' }} />
+              <span className="text-[8px]">Airside</span>
+            </div>
+            <div className="flex items-center gap-0.5">
+              <div className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#a855f7' }} />
+              <span className="text-[8px]">Boarded</span>
+            </div>
+          </div>
+        </div>
         <span>{formatTime(maxEnd)}</span>
       </div>
+
+      {/* Score Chart */}
+      <ScoreChart timeline={timeline} minTime={minStart} maxTime={maxEnd} />
     </div>
   );
 }

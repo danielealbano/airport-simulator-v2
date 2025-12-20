@@ -177,8 +177,8 @@ export function AgentPanel({ agent, nodes, nowSec, onHoverTimelineNode }: AgentP
           )}
         </div>
 
-        {/* Needs - Compact grid */}
-        <div className="flex-1 grid grid-cols-2 gap-x-2 gap-y-0.5 content-start">
+        {/* Needs */}
+        <div className="flex-1 flex flex-col gap-0.5 overflow-y-auto">
           <NeedBar label="Hunger" value={agent.needs.hunger} icon="🍔" color="#ea580c" />
           <NeedBar label="Thirst" value={agent.needs.thirst} icon="💧" color="#0891b2" />
           <NeedBar label="Pee" value={agent.needs.pee} icon="🚽" color="#c026d3" />
@@ -257,8 +257,8 @@ export function AgentPanel({ agent, nodes, nowSec, onHoverTimelineNode }: AgentP
         </div>
 
         {/* Timeline */}
-        <div className="flex-1 min-h-0" style={{ overflow: 'visible' }}>
-          <div className="flex items-center justify-between mb-1">
+        <div className="flex-1 min-h-0 flex flex-col" style={{ overflow: 'visible' }}>
+          <div className="flex items-center justify-between mb-1 shrink-0">
             <h4 className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase">Timeline</h4>
             <button
               onClick={() => setShowDebug(true)}
@@ -269,12 +269,14 @@ export function AgentPanel({ agent, nodes, nowSec, onHoverTimelineNode }: AgentP
             </button>
           </div>
           {agent.timeline && agent.timeline.length > 0 ? (
-            <AgentTimeline 
-              timeline={agent.timeline}
-              nowSec={nowSec} 
-              maxTimeSec={agent.departAtSec}
-              onHoverNode={onHoverTimelineNode}
-            />
+            <div className="flex-1 min-h-0">
+              <AgentTimeline 
+                timeline={agent.timeline}
+                nowSec={nowSec} 
+                maxTimeSec={agent.departAtSec}
+                onHoverNode={onHoverTimelineNode}
+              />
+            </div>
           ) : (
             <div className="text-center text-[var(--text-secondary)] text-xs py-2">
               No actions yet
