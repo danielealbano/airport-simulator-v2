@@ -214,6 +214,7 @@ function App() {
               showWaypoints={settings.showWaypoints}
               speed={speedValue}
               highlightedNodeId={hoveredTimelineNode}
+              episode={state?.metrics.episode ?? 0}
             />
           </div>
         </div>

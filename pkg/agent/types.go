@@ -151,6 +151,10 @@ type Profile struct {
 	BladderControl float32
 	BowelControl   float32
 	FatigueControl float32
+
+	// Thermal preferences
+	ThermalSensitivity float32 // 0-1: how affected by temperature deviation from comfort
+	ComfortTemp        float32 // Preferred temperature in °C (typically 18-24)
 }
 
 // WalkState represents the agent's current walking state.

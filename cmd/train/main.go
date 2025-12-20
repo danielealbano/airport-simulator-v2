@@ -49,44 +49,46 @@ func main() {
 		resume    = flag.Bool("resume", false, "auto-load latest checkpoint and continue training")
 		saveEvery = flag.Int("save-every", 25, "save model every N episodes")
 
-		// Airport generation - Outside zone
-		zOutW     = flag.Float64("zoutw", 40, "outside zone width")
-		zOutH     = flag.Float64("zouth", 80, "outside zone height")
+		// Airport generation - Grid dimensions (in meters/cells)
+		zOutW  = flag.Int("zoutw", 15, "outside zone width in cells")
+		zOutH  = flag.Int("zouth", 30, "outside zone height in cells")
+		z0w    = flag.Int("z0w", 35, "zone0 (landside) width in cells")
+		z1w    = flag.Int("z1w", 50, "zone1 (airside) width in cells")
+		height = flag.Int("height", 30, "total height in cells")
+
+		// Drop-off points
 		busDrops  = flag.Int("bus-drops", 1, "bus drop spots")
 		carDrops  = flag.Int("car-drops", 1, "car drop spots")
 		taxiDrops = flag.Int("taxi-drops", 1, "taxi drop spots")
 		entrances = flag.Int("entrances", 3, "entrance nodes")
-		wpOut     = flag.Int("wpout", 20, "waypoints outside zone")
 
-		// Airport generation - Landside zone
-		z0w = flag.Float64("z0w", 200, "zone0 width")
-		z0h = flag.Float64("z0h", 120, "zone0 height")
-		wp0 = flag.Int("wp0", 80, "waypoints zone0")
+		// Critical infrastructure
+		checkins   = flag.Int("checkins", 4, "checkin desks")
+		securities = flag.Int("securities", 3, "security checkpoints")
+		gates      = flag.Int("gates", 6, "gates")
 
-		// Airport generation - Airside zone
-		z1w = flag.Float64("z1w", 260, "zone1 width")
-		z1h = flag.Float64("z1h", 140, "zone1 height")
-		wp1 = flag.Int("wp1", 100, "waypoints zone1")
+		// POIs
+		food0   = flag.Int("food0", 3, "food stalls zone0")
+		drink0  = flag.Int("drink0", 3, "drink stalls zone0")
+		wc0     = flag.Int("wc0", 2, "wc zone0")
+		bench0  = flag.Int("bench0", 3, "benches zone0")
+		social0 = flag.Int("social0", 1, "social spots zone0")
+		calm0   = flag.Int("calm0", 1, "calm spots zone0")
 
-		kNN = flag.Int("knn", 5, "k-nearest edges per node")
+		food1   = flag.Int("food1", 4, "food stalls zone1")
+		drink1  = flag.Int("drink1", 4, "drink stalls zone1")
+		wc1     = flag.Int("wc1", 2, "wc zone1")
+		bench1  = flag.Int("bench1", 4, "benches zone1")
+		social1 = flag.Int("social1", 1, "social spots zone1")
+		calm1   = flag.Int("calm1", 1, "calm spots zone1")
 
-		checkins   = flag.Int("checkins", 8, "checkin desks")
-		securities = flag.Int("securities", 5, "security checkpoints")
-		gates      = flag.Int("gates", 8, "gates")
+		minPOIDist = flag.Int("min-poi-dist", 5, "minimum distance between same-type POIs")
 
-		food0   = flag.Int("food0", 4, "food stalls zone0")
-		drink0  = flag.Int("drink0", 4, "drink stalls zone0")
-		wc0     = flag.Int("wc0", 5, "wc zone0")
-		bench0  = flag.Int("bench0", 6, "benches zone0")
-		social0 = flag.Int("social0", 2, "social spots zone0")
-		calm0   = flag.Int("calm0", 2, "calm spots zone0")
-
-		food1   = flag.Int("food1", 6, "food stalls zone1")
-		drink1  = flag.Int("drink1", 6, "drink stalls zone1")
-		wc1     = flag.Int("wc1", 5, "wc zone1")
-		bench1  = flag.Int("bench1", 8, "benches zone1")
-		social1 = flag.Int("social1", 2, "social spots zone1")
-		calm1   = flag.Int("calm1", 2, "calm spots zone1")
+		// Thermal config
+		baseTemp        = flag.Float64("base-temp", 15.0, "base temperature (outside, no heating)")
+		targetTemp      = flag.Float64("target-temp", 21.0, "target comfortable temperature")
+		sqMetersPerRad = flag.Float64("sq-meters-per-radiator", 16.0, "square meters per radiator (e.g., 16 = 1 radiator per 4x4m area)")
+		minRadiatorPow  = flag.Float64("min-radiator-power", 10.0, "minimum radiator power (degrees at center)")
 
 		// Visualization server
 		vizPort    = flag.Int("viz-port", 8080, "visualization server port")
@@ -94,7 +96,7 @@ func main() {
 		vizSpeed   = flag.Float64("speed", 20.0, "simulation speed multiplier (1-20)")
 
 		// Walking mode
-		walkPath = flag.Bool("walk-path", false, "walk through waypoints instead of direct")
+		walkPath = flag.Bool("walk-path", true, "walk through waypoints (default true for grid)")
 
 		// Starting score scaling
 		startScoreBase = flag.Float64("start-score-base", 4.0, "starting score base per hour of wait")
@@ -106,6 +108,8 @@ func main() {
 
 	fmt.Println("=== Airport NPC RL (LOOM + DQN) ===")
 	fmt.Printf("phase=%s episodes=%d agents=%d seed=%d\n", phase.String(), *episodes, *numAgents, *seed)
+	fmt.Printf("grid: %d×%d cells (outside=%d, landside=%d, airside=%d)\n",
+		*zOutW+*z0w+*z1w, *height, *zOutW, *z0w, *z1w)
 	if *resume {
 		fmt.Println("Resume mode enabled - will auto-load latest checkpoint")
 	}
@@ -140,35 +144,44 @@ func main() {
 	}
 
 	airportCfg := airport.GenerateCfg{
-		ZOutW:          float32(*zOutW),
-		ZOutH:          float32(*zOutH),
-		BusDrops:       *busDrops,
-		CarDrops:       *carDrops,
-		TaxiDrops:      *taxiDrops,
-		Entrances:      *entrances,
-		WaypointsZoneO: *wpOut,
-		WaypointsZone0: *wp0,
-		Z0W:            float32(*z0w),
-		Z0H:            float32(*z0h),
-		WaypointsZone1: *wp1,
-		Z1W:            float32(*z1w),
-		Z1H:            float32(*z1h),
-		Checkins:       *checkins,
-		Securities:     *securities,
-		Gates:          *gates,
-		FoodZone0:      *food0,
-		DrinkZone0:     *drink0,
-		WCZone0:        *wc0,
-		BenchZone0:     *bench0,
-		SocialZone0:    *social0,
-		CalmZone0:      *calm0,
-		FoodZone1:      *food1,
-		DrinkZone1:     *drink1,
-		WCZone1:        *wc1,
-		BenchZone1:     *bench1,
-		SocialZone1:    *social1,
-		CalmZone1:      *calm1,
-		KNearest:       *kNN,
+		Seed:   *seed,
+		ZOutW:  *zOutW,
+		ZOutH:  *zOutH,
+		Z0W:    *z0w,
+		Z1W:    *z1w,
+		Height: *height,
+
+		BusDrops:  *busDrops,
+		CarDrops:  *carDrops,
+		TaxiDrops: *taxiDrops,
+		Entrances: *entrances,
+
+		Checkins:   *checkins,
+		Securities: *securities,
+		Gates:      *gates,
+
+		FoodZone0:   *food0,
+		DrinkZone0:  *drink0,
+		WCZone0:     *wc0,
+		BenchZone0:  *bench0,
+		SocialZone0: *social0,
+		CalmZone0:   *calm0,
+
+		FoodZone1:   *food1,
+		DrinkZone1:  *drink1,
+		WCZone1:     *wc1,
+		BenchZone1:  *bench1,
+		SocialZone1: *social1,
+		CalmZone1:   *calm1,
+
+		MinPOIDist: *minPOIDist,
+
+		Thermal: airport.ThermalConfig{
+			BaseTemp:            float32(*baseTemp),
+			TargetTemp:          float32(*targetTemp),
+			SqMetersPerRadiator: float32(*sqMetersPerRad),
+			MinRadiatorPower:    float32(*minRadiatorPow),
+		},
 	}
 
 	// Create trainer

@@ -83,13 +83,19 @@ func AllPairsDijkstra(airport *Airport) [][]float32 {
 	return out
 }
 
-// Distance returns the precomputed distance between two nodes.
-// Returns +Inf if unreachable.
+// Distance returns the distance between two nodes.
+// Uses precomputed distances if available, otherwise falls back to Euclidean distance.
+// Returns +Inf if invalid node IDs.
 func (a *Airport) Distance(from, to int) float32 {
-	if from < 0 || from >= len(a.Dist) || to < 0 || to >= len(a.Dist) {
+	if from < 0 || from >= len(a.Nodes) || to < 0 || to >= len(a.Nodes) {
 		return float32(math.Inf(1))
 	}
+	// Use precomputed distances if available
+	if a.Dist != nil && from < len(a.Dist) && to < len(a.Dist) {
 	return a.Dist[from][to]
+	}
+	// Fallback to Euclidean distance (for grid-based airports)
+	return dist(a.Nodes[from], a.Nodes[to])
 }
 
 // NearestNodeOfType finds the nearest node of a given type in a zone.

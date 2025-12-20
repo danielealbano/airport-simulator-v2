@@ -40,16 +40,39 @@ train: build-backend
 
 # Training with visualization enabled
 # Tuned for stability: larger replay, slower eps decay, smoother target updates, lower LR
+
 train-viz: build
-	./dist/train --episodes=350 --agents=64 \
-		--replay=50000 \
-		--eps-start=0.7 --eps-end=0.10 --eps-decay-episodes=250 \
+	./dist/train --episodes=600 --agents=64 \
+		--replay=100000 \
+		--warmup=20000 \
+		--eps-start=0.7 --eps-end=0.05 --eps-decay-episodes=450 \
 		--target-every=500 \
+		--train-every=10 \
 		--lr=0.0005 \
 		--batch=64 \
-		--max-sim-sec=7200 \
-		--depart-after-sec=7200 \
+		--food0=6 --drink0=6 --food1=8 --drink1=8 \
 		--out=./runs/viz --viz --viz-port=8080 --walk-path
+
+# ./dist/train --episodes=500 --agents=64 \
+# 	--replay=500000 \
+# 	--eps-start=0.7 --eps-end=0.05 --eps-decay-episodes=150 \
+# 	--target-every=500 \
+# 	--train-every=10 \
+# 	--warmup=20000 \
+# 	--lr=0.0005 \
+# 	--batch=64 \
+# 	--food0=6 --drink0=6 --food1=8 --drink1=8 \
+# 	--out=./runs/viz --viz --viz-port=8080 --walk-path
+# train-viz: build
+# 	./dist/train --episodes=350 --agents=64 \
+# 		--replay=50000 \
+# 		--eps-start=0.7 --eps-end=0.10 --eps-decay-episodes=250 \
+# 		--target-every=500 \
+# 		--lr=0.0005 \
+# 		--batch=64 \
+# 		--max-sim-sec=7200 \
+# 		--depart-after-sec=7200 \
+# 		--out=./runs/viz --viz --viz-port=8080 --walk-path
 
 # Quick training with visualization
 train-quick-viz: build

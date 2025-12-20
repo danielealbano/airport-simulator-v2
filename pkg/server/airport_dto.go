@@ -118,23 +118,19 @@ func ConvertAirportToDTO(ap *airport.Airport, cfg airport.GenerateCfg) *AirportD
 		}
 	}
 
-	// Calculate total height from max of all zones for consistent rendering
-	totalH := cfg.ZOutH
-	if cfg.Z0H > totalH {
-		totalH = cfg.Z0H
-	}
-	if cfg.Z1H > totalH {
-		totalH = cfg.Z1H
-	}
+	// Convert int dimensions to float32 for zone bounds
+	zOutW := float32(cfg.ZOutW)
+	z0W := float32(cfg.Z0W)
+	z1W := float32(cfg.Z1W)
+	height := float32(cfg.Height)
 
 	// Use configured zone dimensions - zones share exact borders, no overlap
-	// Apply orientation transforms if they were used in generation
 	outsideMinX := float32(0)
-	outsideMaxX := cfg.ZOutW
-	landsideMinX := cfg.ZOutW
-	landsideMaxX := cfg.ZOutW + cfg.Z0W
-	airsideMinX := cfg.ZOutW + cfg.Z0W
-	airsideMaxX := cfg.ZOutW + cfg.Z0W + cfg.Z1W
+	outsideMaxX := zOutW
+	landsideMinX := zOutW
+	landsideMaxX := zOutW + z0W
+	airsideMinX := zOutW + z0W
+	airsideMaxX := zOutW + z0W + z1W
 	totalW := airsideMaxX
 
 	// Apply transforms to zone bounds
@@ -145,9 +141,9 @@ func ConvertAirportToDTO(ap *airport.Airport, cfg airport.GenerateCfg) *AirportD
 	}
 
 	minY := float32(0)
-	maxY := totalH
+	maxY := height
 	if cfg.FlipVertical {
-		minY, maxY = totalH-maxY, totalH-minY
+		minY, maxY = height-maxY, height-minY
 	}
 
 	// Handle SwapXY by swapping dimensions
@@ -203,3 +199,40 @@ func ConvertAirportToDTO(ap *airport.Airport, cfg airport.GenerateCfg) *AirportD
 	return dto
 }
 
+// ConvertAirportWithGridToDTO converts an airport and grid to AirportDTO including thermal data.
+func ConvertAirportWithGridToDTO(ap *airport.Airport, grid *airport.Grid, cfg airport.GenerateCfg) *AirportDTO {
+	dto := ConvertAirportToDTO(ap, cfg)
+
+	// Add thermal data if grid is available
+	if grid != nil {
+		// Build temperature grid
+		temps := make([][]float32, grid.Height)
+		for y := 0; y < grid.Height; y++ {
+			temps[y] = make([]float32, grid.Width)
+			for x := 0; x < grid.Width; x++ {
+				temps[y][x] = grid.Cells[y][x].Temperature
+			}
+		}
+
+		// Convert radiators
+		radiators := make([]RadiatorDTO, len(grid.Radiators))
+		for i, r := range grid.Radiators {
+			radiators[i] = RadiatorDTO{
+				CellX:  r.CellX,
+				CellY:  r.CellY,
+				Power:  r.Power,
+				Radius: r.Radius,
+			}
+		}
+
+		dto.ThermalData = &ThermalDataDTO{
+			CellSize:     grid.CellSize,
+			GridWidth:    grid.Width,
+			GridHeight:   grid.Height,
+			Temperatures: temps,
+			Radiators:    radiators,
+		}
+	}
+
+	return dto
+}

@@ -221,8 +221,8 @@ func TestQNet_SyncTarget(t *testing.T) {
 }
 
 func TestObsSize(t *testing.T) {
-	// Verify observation size: 32 (self) + 30 actions × 7 dims = 242
-	expected := 32 + 30*7
+	// Verify observation size: 36 (self + thermal) + 30 actions × 8 dims = 276
+	expected := 36 + 30*8
 	if env.ObsSize != expected {
 		t.Errorf("ObsSize should be %d, got %d", expected, env.ObsSize)
 	}

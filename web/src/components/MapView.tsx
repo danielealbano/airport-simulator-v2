@@ -9,6 +9,7 @@ interface MapViewProps {
   showWaypoints?: boolean;
   speed?: number; // Speed multiplier for transition calculation
   highlightedNodeId?: number | null; // Node to highlight (e.g. from timeline hover)
+  episode?: number; // Episode number - used to force re-render of agent elements on new episode
 }
 
 const MIN_ZOOM = 0.5;
@@ -56,8 +57,8 @@ const NODE_ICONS: Record<string, string> = {
 };
 
 // Node radii in map units - must match pkg/airport/generate.go constants
-const NODE_VISUAL_RADIUS = 4;
-const WAYPOINT_VISUAL_RADIUS = 2;
+const NODE_VISUAL_RADIUS = 0.4;
+const WAYPOINT_VISUAL_RADIUS = 0.15;
 
 // Zone colors by zone ID: -1=outside, 0=landside, 1=airside
 const ZONE_COLORS: Record<number, { fill: string; stroke: string }> = {
@@ -65,6 +66,29 @@ const ZONE_COLORS: Record<number, { fill: string; stroke: string }> = {
   [0]: { fill: 'rgba(59, 130, 246, 0.2)', stroke: 'rgba(59, 130, 246, 0.6)' },   // landside - blue
   [1]: { fill: 'rgba(34, 197, 94, 0.2)', stroke: 'rgba(34, 197, 94, 0.6)' },     // airside - green
 };
+
+// Temperature to color: only show warm areas near radiators (pure red tones)
+function temperatureToColor(temp: number, _baseTemp: number = 15, targetTemp: number = 21): string {
+  const deviation = temp - targetTemp;
+  
+  // Only show warm areas (near radiators)
+  if (deviation <= 0) {
+    // At or below target: no overlay
+    return 'transparent';
+  } else if (deviation <= 2) {
+    // Slightly warm: very light red
+    return 'rgba(255, 50, 50, 0.06)';
+  } else if (deviation <= 4) {
+    // Warm: light red
+    return 'rgba(255, 30, 30, 0.12)';
+  } else if (deviation <= 6) {
+    // Hot: medium red
+    return 'rgba(255, 0, 0, 0.18)';
+  } else {
+    // Very hot: strong red
+    return 'rgba(255, 0, 0, 0.25)';
+  }
+}
 
 type FlowDirection = 'left-to-right' | 'right-to-left' | 'top-to-bottom' | 'bottom-to-top';
 
@@ -148,7 +172,7 @@ function createCoordTransformer(direction: FlowDirection, maxX: number, maxY: nu
   }
 }
 
-export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false, speed = 1, highlightedNodeId }: MapViewProps) {
+export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false, speed = 1, highlightedNodeId, episode = 0 }: MapViewProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -163,7 +187,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
   }, [speed]);
 
   // Calculate direction, transformer, and transformed data
-  const { bounds, scale, width, height, transformer, transformedNodes, transformedZones, direction } = useMemo(() => {
+  const { bounds, width, height, transformer, transformedNodes, transformedZones, direction } = useMemo(() => {
     if (!airport || airport.zones.length === 0) {
       const identity: CoordTransformer = {
         transformPoint: (x, y) => ({ x, y }),
@@ -411,10 +435,36 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       </div>
 
       <svg
+        key={`map-${episode}`}
         viewBox={viewBox}
         preserveAspectRatio="xMidYMid meet"
         className="w-full h-full"
       >
+      {/* Thermal overlay - render first (background layer) */}
+      {airport.thermalData && (
+        <g className="thermal-overlay" opacity={0.8}>
+          {airport.thermalData.temperatures.map((row, y) =>
+            row.map((temp, x) => {
+              const color = temperatureToColor(temp);
+              if (color === 'transparent') return null;
+              
+              const cellSize = airport.thermalData!.cellSize;
+              
+              return (
+                <rect
+                  key={`thermal-${x}-${y}`}
+                  x={x * cellSize}
+                  y={y * cellSize}
+                  width={cellSize}
+                  height={cellSize}
+                  fill={color}
+                />
+              );
+            })
+          )}
+        </g>
+      )}
+
       {/* Zone backgrounds - skip invalid bounds */}
       {transformedZones.map((zone) => {
         const zoneW = zone.maxX - zone.minX;
@@ -433,8 +483,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
             height={zoneH}
             fill={colors.fill}
             stroke={colors.stroke}
-            strokeWidth={1}
-            rx={3}
+            strokeWidth={0.15}
           />
         );
       })}
@@ -449,10 +498,10 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
         return (
           <text
             key={`zone-label-${zone.id}`}
-            x={zone.minX + 5}
-            y={zone.minY + 12}
+            x={zone.minX + 0.5}
+            y={zone.minY + 1.5}
             fill="currentColor"
-            fontSize={8 * scale}
+            fontSize={1.2}
             fontWeight="bold"
             opacity={0.6}
           >
@@ -464,6 +513,9 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       {/* Edges - validate node indices */}
       <g opacity={0.3}>
         {airport.edges.map((edge, i) => {
+          // Skip one-way edges (drop-off to entrance connections)
+          if (edge.oneWay) return null;
+          
           // Validate node indices before accessing
           if (edge.from < 0 || edge.from >= transformedNodes.length ||
               edge.to < 0 || edge.to >= transformedNodes.length) {
@@ -485,9 +537,8 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
               y1={from.y}
               x2={to.x}
               y2={to.y}
-              stroke={edge.oneWay ? '#f97316' : '#6b7280'}
-              strokeWidth={edge.oneWay ? 1 : 0.5}
-              strokeDasharray={edge.oneWay ? '3 1' : undefined}
+              stroke="#6b7280"
+              strokeWidth={0.04}
             />
           );
         })}
@@ -517,7 +568,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
                   r={NODE_VISUAL_RADIUS * 2.5}
                   fill="none"
                   stroke="#fbbf24"
-                  strokeWidth={2}
+                  strokeWidth={0.1}
                   className="node-highlight-pulse"
                 />
                 <circle
@@ -526,7 +577,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
                   r={NODE_VISUAL_RADIUS * 2}
                   fill="none"
                   stroke="#fbbf24"
-                  strokeWidth={1.5}
+                  strokeWidth={0.08}
                   opacity={1}
                 />
               </>
@@ -536,20 +587,49 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
               cy={node.y}
               r={getNodeRadius(node)}
               fill={isHighlighted ? '#fbbf24' : color}
-              opacity={isWaypoint ? 0.3 : (isHighlighted ? 1 : 0.8)}
+              opacity={isWaypoint ? 0.15 : (isHighlighted ? 1 : 0.8)}
               className="node-marker"
             />
             {icon && !isWaypoint && (
               <text
                 x={node.x}
-                y={node.y + 1}
+                y={node.y}
                 textAnchor="middle"
-                dominantBaseline="middle"
-                fontSize={5 * scale}
+                dominantBaseline="central"
+                fontSize={0.35}
               >
                 {icon}
               </text>
             )}
+          </g>
+        );
+      })}
+
+      {/* Radiator icons */}
+      {airport.thermalData?.radiators.map((rad, i) => {
+        const cellSize = airport.thermalData!.cellSize;
+        const x = rad.cellX * cellSize + cellSize / 2;
+        const y = rad.cellY * cellSize + cellSize / 2;
+        
+        return (
+          <g key={`radiator-${i}`}>
+            <circle
+              cx={x}
+              cy={y}
+              r={NODE_VISUAL_RADIUS}
+              fill="rgba(239, 68, 68, 0.3)"
+              stroke="rgba(239, 68, 68, 0.6)"
+              strokeWidth={0.05}
+            />
+            <text
+              x={x}
+              y={y}
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize={0.35}
+            >
+              🔥
+            </text>
           </g>
         );
       })}
@@ -573,7 +653,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
         
         return (
           <g
-            key={`agent-${agent.id}`}
+            key={`agent-${episode}-${agent.id}`}
             onClick={() => onSelectAgent(isSelected ? null : agent.id)}
             style={{ cursor: 'pointer' }}
           >
@@ -585,9 +665,9 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
                 x2={toNode.x}
                 y2={toNode.y}
                 stroke={color}
-                strokeWidth={0.5}
-                strokeDasharray="2 2"
-                opacity={0.4}
+                strokeWidth={0.015}
+                strokeDasharray="0.1 0.05"
+                opacity={0.5}
               />
             )}
             <circle
@@ -596,7 +676,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
               r={isSelected ? NODE_VISUAL_RADIUS * 0.7 : NODE_VISUAL_RADIUS * 0.5}
               fill={color}
               stroke={isSelected ? '#fff' : 'transparent'}
-              strokeWidth={isSelected ? 1.5 : 0}
+              strokeWidth={isSelected ? 0.05 : 0}
               className="agent-dot"
               opacity={agent.done ? 0.4 : 1}
               style={{ transition: agentTransition }}
@@ -608,7 +688,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
                 r={NODE_VISUAL_RADIUS * 1.3}
                 fill="transparent"
                 stroke={color}
-                strokeWidth={0.5}
+                strokeWidth={0.05}
                 opacity={0.5}
                 style={{ transition: agentTransition }}
               />

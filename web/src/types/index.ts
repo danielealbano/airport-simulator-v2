@@ -27,11 +27,29 @@ export interface ZoneDTO {
   maxY: number;
 }
 
+// Radiator (heat source) for thermal visualization
+export interface RadiatorDTO {
+  cellX: number;
+  cellY: number;
+  power: number;
+  radius: number;
+}
+
+// Thermal data for temperature visualization
+export interface ThermalDataDTO {
+  cellSize: number;
+  gridWidth: number;
+  gridHeight: number;
+  temperatures: number[][];  // 2D grid of temperatures
+  radiators: RadiatorDTO[];
+}
+
 // Airport map data
 export interface AirportDTO {
   nodes: NodeDTO[];
   edges: EdgeDTO[];
   zones: ZoneDTO[];
+  thermalData?: ThermalDataDTO;
 }
 
 // Agent needs

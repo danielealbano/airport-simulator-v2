@@ -162,14 +162,14 @@ func TestZonesShareExactBordersNoOverlap(t *testing.T) {
 	landsideW := landside.MaxX - landside.MinX
 	airsideW := airside.MaxX - airside.MinX
 
-	if outsideW != cfg.ZOutW {
-		t.Errorf("Outside width = %f, want %f (from config)", outsideW, cfg.ZOutW)
+	if outsideW != float32(cfg.ZOutW) {
+		t.Errorf("Outside width = %f, want %d (from config)", outsideW, cfg.ZOutW)
 	}
-	if landsideW != cfg.Z0W {
-		t.Errorf("Landside width = %f, want %f (from config)", landsideW, cfg.Z0W)
+	if landsideW != float32(cfg.Z0W) {
+		t.Errorf("Landside width = %f, want %d (from config)", landsideW, cfg.Z0W)
 	}
-	if airsideW != cfg.Z1W {
-		t.Errorf("Airside width = %f, want %f (from config)", airsideW, cfg.Z1W)
+	if airsideW != float32(cfg.Z1W) {
+		t.Errorf("Airside width = %f, want %d (from config)", airsideW, cfg.Z1W)
 	}
 }
 

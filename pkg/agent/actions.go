@@ -463,14 +463,21 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 
 	// hasAvailable checks if a POI type exists and has at least one non-full queue
 	hasAvailable := func(t airport.NodeType) bool {
-		nearest := checker.Airport.NearestNodeOfType(agent.PosNode, z, t)
-		if nearest < 0 {
+		nodes := checker.Airport.GetNodesByTypeZone(z, t)
+		if len(nodes) == 0 {
 			return false
 		}
+		// If no queue checking, any node is fine
 		if checker.IsQueueFull == nil {
 			return true
 		}
-		return !checker.IsQueueFull(nearest)
+		// Check if at least one node has a non-full queue
+		for _, nodeID := range nodes {
+			if !checker.IsQueueFull(nodeID) {
+				return true
+			}
+		}
+		return false // All queues are full
 	}
 
 	// setChoiceActions sets legality for a trio of indexed actions based on candidate count

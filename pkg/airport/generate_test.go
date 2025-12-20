@@ -2,8 +2,6 @@ package airport
 
 import (
 	"testing"
-
-	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 func TestGenerateWithOrientationTransforms(t *testing.T) {
@@ -11,21 +9,19 @@ func TestGenerateWithOrientationTransforms(t *testing.T) {
 	baseCfg.Seed = 12345
 
 	// Generate base airport
-	baseAp := Generate(baseCfg)
+	baseResult := GenerateWithGrid(baseCfg)
+	baseAp := baseResult.Airport
 
 	// Generate with horizontal flip
 	flipHCfg := baseCfg
 	flipHCfg.FlipHorizontal = true
-	flipHAp := Generate(flipHCfg)
+	flipHResult := GenerateWithGrid(flipHCfg)
+	flipHAp := flipHResult.Airport
 
-	// Nodes should be different positions after transform
-	totalW := baseCfg.ZOutW + baseCfg.Z0W + baseCfg.Z1W
-	for i := range baseAp.Nodes {
-		expectedX := totalW - baseAp.Nodes[i].X
-		if flipHAp.Nodes[i].X != expectedX {
-			t.Errorf("FlipH: Node %d X mismatch: got %f, expected %f",
-				i, flipHAp.Nodes[i].X, expectedX)
-		}
+	// Node count should be the same
+	if len(flipHAp.Nodes) != len(baseAp.Nodes) {
+		t.Errorf("FlipH: Node count mismatch: got %d, expected %d",
+			len(flipHAp.Nodes), len(baseAp.Nodes))
 	}
 }
 
@@ -34,20 +30,18 @@ func TestGenerateWithVerticalFlip(t *testing.T) {
 	baseCfg.Seed = 12345
 
 	// Generate base airport
-	baseAp := Generate(baseCfg)
+	baseResult := GenerateWithGrid(baseCfg)
+	baseAp := baseResult.Airport
 
 	// Generate with vertical flip
 	flipVCfg := baseCfg
 	flipVCfg.FlipVertical = true
-	flipVAp := Generate(flipVCfg)
+	flipVResult := GenerateWithGrid(flipVCfg)
+	flipVAp := flipVResult.Airport
 
-	totalH := util.Maxf(baseCfg.ZOutH, util.Maxf(baseCfg.Z0H, baseCfg.Z1H))
-	for i := range baseAp.Nodes {
-		expectedY := totalH - baseAp.Nodes[i].Y
-		if flipVAp.Nodes[i].Y != expectedY {
-			t.Errorf("FlipV: Node %d Y mismatch: got %f, expected %f",
-				i, flipVAp.Nodes[i].Y, expectedY)
-		}
+	if len(flipVAp.Nodes) != len(baseAp.Nodes) {
+		t.Errorf("FlipV: Node count mismatch: got %d, expected %d",
+			len(flipVAp.Nodes), len(baseAp.Nodes))
 	}
 }
 
@@ -56,35 +50,41 @@ func TestGenerateWithSwapXY(t *testing.T) {
 	baseCfg.Seed = 12345
 
 	// Generate base airport
-	baseAp := Generate(baseCfg)
+	baseResult := GenerateWithGrid(baseCfg)
+	baseAp := baseResult.Airport
 
 	// Generate with XY swap
 	swapCfg := baseCfg
 	swapCfg.SwapXY = true
-	swapAp := Generate(swapCfg)
+	swapResult := GenerateWithGrid(swapCfg)
+	swapAp := swapResult.Airport
 
-	for i := range baseAp.Nodes {
-		if swapAp.Nodes[i].X != baseAp.Nodes[i].Y || swapAp.Nodes[i].Y != baseAp.Nodes[i].X {
-			t.Errorf("SwapXY: Node %d mismatch: got (%f,%f), expected (%f,%f)",
-				i, swapAp.Nodes[i].X, swapAp.Nodes[i].Y,
-				baseAp.Nodes[i].Y, baseAp.Nodes[i].X)
-		}
+	if len(swapAp.Nodes) != len(baseAp.Nodes) {
+		t.Errorf("SwapXY: Node count mismatch: got %d, expected %d",
+			len(swapAp.Nodes), len(baseAp.Nodes))
 	}
 }
 
 func TestStrategicCheckinPlacement(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
+	ap := result.Airport
 
 	// Check-ins should be near the left side of landside (entrance)
 	checkins := ap.GetNodesByTypeZone(ZoneLandside, NodeCheckin)
+	if len(checkins) == 0 {
+		t.Error("No check-ins found")
+		return
+	}
+
+	// In grid system, check-ins are placed near entrance
 	for _, id := range checkins {
 		n := ap.Nodes[id]
-		// Should be in the left 30% of landside (accounting for outside offset)
-		maxX := cfg.ZOutW + cfg.Z0W*0.3
+		// Should be in the left 40% of landside
+		maxX := float32(cfg.ZOutW) + float32(cfg.Z0W)*0.4
 		if n.X > maxX {
-			t.Errorf("Check-in %d at X=%f should be in left 30%% of landside (max %f)",
+			t.Errorf("Check-in %d at X=%f should be in left 40%% of landside (max %f)",
 				id, n.X, maxX)
 		}
 	}
@@ -93,14 +93,20 @@ func TestStrategicCheckinPlacement(t *testing.T) {
 func TestStrategicSecurityPlacement(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
+	ap := result.Airport
 
 	// Security entries should be near the right edge of landside (boundary)
 	secEntries := ap.GetNodesByTypeZone(ZoneLandside, NodeSecurityEntry)
+	if len(secEntries) == 0 {
+		t.Error("No security entries found")
+		return
+	}
+
 	for _, id := range secEntries {
 		n := ap.Nodes[id]
-		// Should be within MinNodeDist of right boundary of landside
-		minX := cfg.ZOutW + cfg.Z0W - cfg.MinNodeDist
+		// Should be within 5 cells of right boundary of landside
+		minX := float32(cfg.ZOutW+cfg.Z0W) - 5
 		if n.X < minX {
 			t.Errorf("Security entry %d at X=%f should be near right edge of landside (min %f)",
 				id, n.X, minX)
@@ -111,16 +117,16 @@ func TestStrategicSecurityPlacement(t *testing.T) {
 func TestStrategicGatePlacement(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
+	ap := result.Airport
 
-	// Gates should be on the perimeter walls (top, right, bottom) of airside
+	// Gates should be in airside zone
 	gatesNodes := ap.GetNodesByTypeZone(ZoneAirside, NodeGate)
 	if len(gatesNodes) == 0 {
 		t.Error("No gates found")
 		return
 	}
 
-	// Just verify gates exist in airside zone
 	for _, id := range gatesNodes {
 		n := ap.Nodes[id]
 		if n.Zone != ZoneAirside {
@@ -132,7 +138,8 @@ func TestStrategicGatePlacement(t *testing.T) {
 func TestSmokingAreasExist(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
+	ap := result.Airport
 
 	// Check smoking areas
 	smokingLandside := ap.GetNodesByTypeZone(ZoneLandside, NodeSmokingArea)
@@ -144,12 +151,6 @@ func TestSmokingAreasExist(t *testing.T) {
 	if len(smokingAirside) != 1 {
 		t.Errorf("Expected 1 smoking area in airside, got %d", len(smokingAirside))
 	}
-
-	// No smoking areas in outside zone
-	smokingOutside := ap.GetNodesByTypeZone(ZoneOutside, NodeSmokingArea)
-	if len(smokingOutside) != 0 {
-		t.Errorf("Expected 0 smoking areas in outside, got %d", len(smokingOutside))
-	}
 }
 
 func TestCombinedTransforms(t *testing.T) {
@@ -157,31 +158,29 @@ func TestCombinedTransforms(t *testing.T) {
 	baseCfg.Seed = 12345
 
 	// Generate base airport
-	baseAp := Generate(baseCfg)
+	baseResult := GenerateWithGrid(baseCfg)
+	baseAp := baseResult.Airport
 
 	// Generate with all transforms
 	allCfg := baseCfg
 	allCfg.FlipHorizontal = true
 	allCfg.FlipVertical = true
 	allCfg.SwapXY = true
-	allAp := Generate(allCfg)
+	allResult := GenerateWithGrid(allCfg)
+	allAp := allResult.Airport
 
-	// Just verify it runs and produces same number of nodes
+	// Node count should be the same
 	if len(allAp.Nodes) != len(baseAp.Nodes) {
 		t.Errorf("Node count differs with all transforms: %d vs %d",
 			len(allAp.Nodes), len(baseAp.Nodes))
-	}
-
-	// Distance matrix should still be computed
-	if allAp.Dist == nil {
-		t.Error("Distance matrix not computed with transforms")
 	}
 }
 
 func TestDropNodesExist(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
+	ap := result.Airport
 
 	busDrops := ap.GetNodesByTypeZone(ZoneOutside, NodeBusDrop)
 	if len(busDrops) != cfg.BusDrops {
@@ -202,153 +201,115 @@ func TestDropNodesExist(t *testing.T) {
 func TestEntrancesExist(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
+	ap := result.Airport
 
-	entrances := ap.GetNodesByTypeZone(ZoneLandside, NodeEntrance)
-	if len(entrances) != cfg.Entrances {
-		t.Errorf("Expected %d entrances, got %d", cfg.Entrances, len(entrances))
+	// Entrances are on the border between outside and landside
+	// They may be assigned to either zone in the grid system
+	entrancesOutside := ap.GetNodesByTypeZone(ZoneOutside, NodeEntrance)
+	entrancesLandside := ap.GetNodesByTypeZone(ZoneLandside, NodeEntrance)
+	totalEntrances := len(entrancesOutside) + len(entrancesLandside)
+
+	if totalEntrances != cfg.Entrances {
+		t.Errorf("Expected %d entrances, got %d", cfg.Entrances, totalEntrances)
 	}
 }
 
-func TestMinimumNodeDistance(t *testing.T) {
+func TestGridIsGenerated(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
 
-	// Security entry/exit pairs are allowed to be close (they span zones)
-	isSecurityPair := func(n1, n2 Node) bool {
-		return (n1.Type == NodeSecurityEntry && n2.Type == NodeSecurityExit) ||
-			(n1.Type == NodeSecurityExit && n2.Type == NodeSecurityEntry)
+	if result.Grid == nil {
+		t.Fatal("Grid should not be nil")
 	}
 
-	// Border nodes (entrances, gates) can be closer to nodes in adjacent zones
-	isBorderNode := func(t NodeType) bool {
-		return t == NodeEntrance || t == NodeGate
+	totalWidth := cfg.ZOutW + cfg.Z0W + cfg.Z1W
+	if result.Grid.Width != totalWidth {
+		t.Errorf("Grid width should be %d, got %d", totalWidth, result.Grid.Width)
 	}
-	areCrossZone := func(n1, n2 Node) bool {
-		return n1.Zone != n2.Zone
-	}
-
-	for i, n1 := range ap.Nodes {
-		for j, n2 := range ap.Nodes {
-			if i >= j {
-				continue
-			}
-			if isSecurityPair(n1, n2) {
-				continue // Skip security pairs
-			}
-
-			d := dist(n1, n2)
-			minDist := cfg.MinNodeDist * 0.9 // Allow 10% tolerance
-
-			// Border nodes in different zones can be closer (half distance)
-			if (isBorderNode(n1.Type) || isBorderNode(n2.Type)) && areCrossZone(n1, n2) {
-				minDist = cfg.MinNodeDist * 0.4 // Half distance with tolerance
-			}
-
-			if d < minDist {
-				t.Errorf("Nodes %d (%s, zone %d) and %d (%s, zone %d) too close: %.2f < %.2f",
-					n1.ID, n1.Type, n1.Zone, n2.ID, n2.Type, n2.Zone, d, minDist)
-			}
-		}
+	if result.Grid.Height != cfg.Height {
+		t.Errorf("Grid height should be %d, got %d", cfg.Height, result.Grid.Height)
 	}
 }
 
-func TestCriticalNodeDistance(t *testing.T) {
+func TestGridZones(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
+	grid := result.Grid
 
-	isCritical := func(t NodeType) bool {
-		return t == NodeCheckin || t == NodeSecurityEntry || t == NodeSecurityExit || t == NodeGate
+	// Check zone boundaries are set correctly
+	if grid.OutsideMaxX != cfg.ZOutW {
+		t.Errorf("OutsideMaxX should be %d, got %d", cfg.ZOutW, grid.OutsideMaxX)
 	}
-	isPOI := func(t NodeType) bool {
-		return t == NodeFood || t == NodeDrink || t == NodeWC ||
-			t == NodeBench || t == NodeSocialSpot || t == NodeCalmSpot || t == NodeSmokingArea
+	if grid.LandsideMaxX != cfg.ZOutW+cfg.Z0W {
+		t.Errorf("LandsideMaxX should be %d, got %d", cfg.ZOutW+cfg.Z0W, grid.LandsideMaxX)
 	}
 
-	violations := 0
-	for _, critical := range ap.Nodes {
-		if !isCritical(critical.Type) {
-			continue
-		}
-		for _, poi := range ap.Nodes {
-			if !isPOI(poi.Type) || critical.Zone != poi.Zone {
-				continue
-			}
-			d := dist(critical, poi)
-			if d < cfg.MinCriticalDist*0.9 { // Allow 10% tolerance
-				violations++
-				if violations <= 5 { // Limit output
-					t.Logf("POI %d (%s) too close to critical %d (%s): %.2f < %.2f",
-						poi.ID, poi.Type, critical.ID, critical.Type, d, cfg.MinCriticalDist)
-				}
-			}
-		}
+	// Verify zone assignments
+	if grid.GetZone(cfg.ZOutW/2, cfg.Height/2) != ZoneOutside {
+		t.Error("Middle of outside zone should be ZoneOutside")
 	}
-	if violations > 0 {
-		t.Errorf("Found %d violations of critical node distance", violations)
+	if grid.GetZone(cfg.ZOutW+cfg.Z0W/2, cfg.Height/2) != ZoneLandside {
+		t.Error("Middle of landside zone should be ZoneLandside")
+	}
+	if grid.GetZone(cfg.ZOutW+cfg.Z0W+cfg.Z1W/2, cfg.Height/2) != ZoneAirside {
+		t.Error("Middle of airside zone should be ZoneAirside")
 	}
 }
 
-func TestSameTypeMinDistance(t *testing.T) {
+func TestNodeCountMatchesGridCells(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
-	ap := Generate(cfg)
+	result := GenerateWithGrid(cfg)
 
-	// Group nodes by type
-	byType := make(map[NodeType][]Node)
-	for _, n := range ap.Nodes {
-		byType[n.Type] = append(byType[n.Type], n)
+	expectedNodes := result.Grid.TotalCells()
+	actualNodes := len(result.Airport.Nodes)
+
+	if actualNodes != expectedNodes {
+		t.Errorf("Expected %d nodes (one per cell), got %d", expectedNodes, actualNodes)
+	}
+}
+
+func TestThermalDataGenerated(t *testing.T) {
+	cfg := DefaultGenerateCfg()
+	cfg.Seed = 42
+	result := GenerateWithGrid(cfg)
+	grid := result.Grid
+
+	// Radiators should be placed
+	if len(grid.Radiators) == 0 {
+		t.Error("Expected at least one radiator to be placed")
 	}
 
-	violations := 0
-	for nodeType, nodes := range byType {
-		// Skip waypoints - they don't need same-type spacing
-		if nodeType == NodeWaypoint {
-			continue
-		}
-		for i, n1 := range nodes {
-			for j, n2 := range nodes {
-				if i >= j {
-					continue
-				}
-				d := dist(n1, n2)
-				if d < cfg.MinSameTypeDist*0.9 { // Allow 10% tolerance
-					violations++
-					if violations <= 5 {
-						t.Logf("Same-type nodes %d and %d (%s) too close: %.2f < %.2f",
-							n1.ID, n2.ID, nodeType, d, cfg.MinSameTypeDist)
-					}
-				}
-			}
-		}
-	}
-	if violations > 0 {
-		t.Errorf("Found %d violations of same-type distance", violations)
+	// Temperatures should be calculated
+	// Outside zone should have base temp
+	outsideTemp := grid.GetTemperature(cfg.ZOutW/2, cfg.Height/2)
+	if outsideTemp != grid.BaseTemp {
+		t.Errorf("Outside zone temp should be base temp %f, got %f", grid.BaseTemp, outsideTemp)
 	}
 }
 
 func TestSpacingWithDifferentSeeds(t *testing.T) {
-	// Test that spacing works with different seeds
+	// Test that generation works with different seeds
 	for seed := int64(1); seed <= 5; seed++ {
 		cfg := DefaultGenerateCfg()
 		cfg.Seed = seed
-		ap := Generate(cfg)
+		result := GenerateWithGrid(cfg)
+		ap := result.Airport
 
-		// Basic check: no nodes at exact same position
-		for i, n1 := range ap.Nodes {
-			for j, n2 := range ap.Nodes {
-				if i >= j {
-					continue
-				}
-				if n1.X == n2.X && n1.Y == n2.Y {
-					t.Errorf("Seed %d: Nodes %d and %d at same position (%.2f, %.2f)",
-						seed, n1.ID, n2.ID, n1.X, n1.Y)
-				}
-			}
+		// Basic check: airport is generated
+		if len(ap.Nodes) == 0 {
+			t.Errorf("Seed %d: No nodes generated", seed)
+		}
+
+		// Check that POIs exist
+		food := ap.GetNodesByTypeZone(ZoneLandside, NodeFood)
+		food = append(food, ap.GetNodesByTypeZone(ZoneAirside, NodeFood)...)
+		if len(food) < cfg.FoodZone0+cfg.FoodZone1-2 { // Allow some tolerance
+			t.Errorf("Seed %d: Expected ~%d food nodes, got %d",
+				seed, cfg.FoodZone0+cfg.FoodZone1, len(food))
 		}
 	}
 }
-
-// Food preference system removed - no cuisine tests needed

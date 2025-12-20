@@ -82,7 +82,7 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 	t.tickAccum = 0
 
 	// Generate airport with random orientation
-	ap, apCfg := t.generateAirport(totalEp)
+	ap, grid, pathCache, apCfg := t.generateAirport(totalEp)
 
 	// Create environment
 	simEnv := env.NewEnv(
@@ -90,10 +90,13 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 		float32(t.TrainCfg.DepartAfterSec),
 		t.TrainCfg.WalkPath, t.RewardCfg,
 	)
+	// Attach grid and path cache to environment
+	simEnv.Grid = grid
+	simEnv.PathCache = pathCache
 
 	// Broadcast airport to visualization
 	if t.VizServer != nil {
-		airportDTO := server.ConvertAirportToDTO(ap, apCfg)
+		airportDTO := server.ConvertAirportWithGridToDTO(ap, grid, apCfg)
 		t.VizServer.SetAirport(airportDTO)
 		t.VizServer.GetHub().BroadcastAirport(airportDTO)
 		t.VizServer.GetHub().BroadcastSettings(t.VizServer.GetSettings())
@@ -548,8 +551,8 @@ func (t *Trainer) maybeTrainStep() (float32, bool) {
 }
 
 // generateAirport creates an airport with random orientation for the episode.
-// Returns both the airport and the config used (with transforms applied).
-func (t *Trainer) generateAirport(totalEp int) (*airport.Airport, airport.GenerateCfg) {
+// Returns the airport, grid, path cache, and the config used (with transforms applied).
+func (t *Trainer) generateAirport(totalEp int) (*airport.Airport, *airport.Grid, *airport.PathCache, airport.GenerateCfg) {
 	orientRng := rand.New(rand.NewSource(t.seed + int64(totalEp*77777)))
 	flipH := orientRng.Float32() < 0.5
 	flipV := orientRng.Float32() < 0.5
@@ -561,7 +564,13 @@ func (t *Trainer) generateAirport(totalEp int) (*airport.Airport, airport.Genera
 	cfg.FlipVertical = flipV
 	cfg.SwapXY = swapXY
 
-	return airport.Generate(cfg), cfg
+	result := airport.GenerateWithGrid(cfg)
+
+	// Create and precompute path cache for POIs only (fast startup)
+	pathCache := airport.NewPathCache(result.Grid)
+	pathCache.PrecomputeFromPOIs(0) // 0 = use all CPUs
+
+	return result.Airport, result.Grid, pathCache, cfg
 }
 
 // calculateEpsilon computes epsilon for exploration.

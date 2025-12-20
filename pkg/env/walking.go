@@ -10,6 +10,7 @@ import (
 
 // StartWalkingWithPending begins walking to a destination with a pending action to execute on arrival.
 // The task (and queue join) is deferred until the agent physically arrives at the destination.
+// In grid mode, walks one hop at a time (agent decides at each waypoint).
 func (e *Env) StartWalkingWithPending(a *agent.Agent, toNode int, act agent.Action) {
 	e.StartWalking(a, toNode)
 	if a.Walking.Active {
@@ -30,20 +31,49 @@ func (e *Env) StartWalkingWithPending(a *agent.Agent, toNode int, act agent.Acti
 }
 
 // StartWalking begins walking to a destination.
+// In grid mode with PathCache, walks segment by segment for waypoint-by-waypoint decisions.
 func (e *Env) StartWalking(a *agent.Agent, toNode int) {
-	d := e.Airport.Distance(a.PosNode, toNode)
-	if math.IsInf(float64(d), 1) {
+	// Get path using PathCache if available
+	var path []int
+	var totalDist float32
+
+	if e.PathCache != nil {
+		path = e.PathCache.GetOrCompute(a.PosNode, toNode)
+		if path == nil || len(path) < 1 {
+			return // Unreachable
+		}
+		totalDist = e.PathCache.Distance(a.PosNode, toNode)
+	} else if e.Airport.Dist != nil {
+		// Legacy: use precomputed distances
+		totalDist = e.Airport.Distance(a.PosNode, toNode)
+		if math.IsInf(float64(totalDist), 1) {
 		return // Unreachable
 	}
 
 	if e.WalkPath {
-		// Path mode: compute full path through waypoints
-		path := e.Airport.ShortestPath(a.PosNode, toNode)
+			path = e.Airport.ShortestPath(a.PosNode, toNode)
 		if path == nil || len(path) < 2 {
 			return // No valid path
 		}
+		}
+	} else if e.Grid != nil {
+		// Estimate distance from grid
+		totalDist = e.Grid.ManhattanDistance(a.PosNode, toNode)
+	} else {
+		// Fallback: use Euclidean distance between node coordinates
+		totalDist = e.Airport.Distance(a.PosNode, toNode)
+		if math.IsInf(float64(totalDist), 1) {
+			return // Unreachable
+		}
+	}
 
-		// Calculate first segment length
+	// Already at destination
+	if a.PosNode == toNode {
+		return
+	}
+
+	if path != nil && len(path) > 1 {
+		// Path mode: walk segment-by-segment through waypoints
 		segLen := e.segmentDist(path[0], path[1])
 
 		a.Walking = agent.WalkState{
@@ -53,7 +83,7 @@ func (e *Env) StartWalking(a *agent.Agent, toNode int) {
 			FromNode:      path[0],
 			ToNode:        path[1],
 			Progress:      0,
-			TotalDist:     d,
+			TotalDist:     totalDist,
 			SegmentLen:    segLen,
 			PendingAction: agent.ActNone,
 		}
@@ -64,7 +94,7 @@ func (e *Env) StartWalking(a *agent.Agent, toNode int) {
 			FromNode:      a.PosNode,
 			ToNode:        toNode,
 			Progress:      0,
-			TotalDist:     d,
+			TotalDist:     totalDist,
 			PendingAction: agent.ActNone,
 		}
 	}
@@ -133,7 +163,11 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 		}
 	} else {
 		// Direct mode: single segment from start to end
+		if a.Walking.TotalDist > 0 {
 		a.Walking.Progress += traveled / a.Walking.TotalDist
+		} else {
+			a.Walking.Progress = 1.0
+		}
 
 		if a.Walking.Progress >= 1.0 {
 			destZone := e.Airport.Nodes[a.Walking.ToNode].Zone
@@ -192,6 +226,7 @@ func (e *Env) finishWalking(a *agent.Agent, triggerPending bool) {
 
 // segmentDist returns the distance between two adjacent nodes.
 func (e *Env) segmentDist(from, to int) float32 {
+	// Check adjacency list first
 	for _, edge := range e.Airport.Adj[from] {
 		if edge.To == to {
 			return edge.Length
@@ -202,4 +237,3 @@ func (e *Env) segmentDist(from, to int) float32 {
 	dx, dy := n2.X-n1.X, n2.Y-n1.Y
 	return float32(math.Sqrt(float64(dx*dx + dy*dy)))
 }
-

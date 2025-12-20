@@ -8,11 +8,26 @@ import (
 	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
+// Visibility thresholds (in hops/cells)
+const (
+	HopsQueueVisible = 30 // ~15-20m: can see queue length
+	HopsFullInfo     = 10 // ~5-7m: service time, total time visible
+)
+
+// POIVisibility represents how much information is available about a POI.
+type POIVisibility int
+
+const (
+	VisibilityFar   POIVisibility = iota // Only distance known
+	VisibilityQueue                      // +queue length visible
+	VisibilityFull                       // +service time, total time
+)
+
 // Observation dimensions
 const (
-	SelfDim   = 32                                    // Dimensions for self entity
-	ActionDim = 7                                     // Dimensions per action entity (dist, queueLen, serviceTime, totalTime, legal, urgency, pad)
-	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 32 + 30*7 = 242
+	SelfDim   = 36                                    // Dimensions for self entity (+4 for thermal)
+	ActionDim = 8                                     // Dimensions per action entity (+1 for visibility level)
+	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 36 + 30*8 = 276
 )
 
 // Observation normalization constants
@@ -21,20 +36,21 @@ const (
 	MaxQueueLenNorm   = 10.0  // Maximum queue length for normalization
 	MaxQueueWaitSec   = 300.0 // Maximum queue wait time (5 minutes) for normalization
 	MaxServiceTimeSec = 300.0 // Maximum service time (5 minutes) for normalization
+	MaxTempDeviation  = 10.0  // Maximum temperature deviation for normalization
 )
 
 // Observe generates the observation vector for an agent.
 func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	obs := make([]float32, ObsSize)
 
-	// Write self entity (32 dims at start)
+	// Write self entity (36 dims at start)
 	writeSelf := func(vals []float32) {
 		for i := 0; i < SelfDim && i < len(vals); i++ {
 			obs[i] = vals[i]
 		}
 	}
 
-	// Write action entity (5 dims each, starting after self)
+	// Write action entity (8 dims each, starting after self)
 	writeAction := func(actIdx int, vals []float32) {
 		base := SelfDim + actIdx*ActionDim
 		for i := 0; i < ActionDim && i < len(vals); i++ {
@@ -42,7 +58,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		}
 	}
 
-	// === Self entity features (32 dims) ===
+	// === Self entity features (36 dims) ===
 
 	// Needs (8)
 	hunger := a.Needs.Hunger
@@ -105,8 +121,8 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	}
 	smokerLevel := a.Profile.SmokerLevel
 
-	// Buffer (4): time_buffer, local_occupancy, padding, padding
-	distToGate := e.Airport.Distance(a.PosNode, a.GateNode)
+	// Buffer (4): time_buffer, local_occupancy, current_temp, comfort_deviation
+	distToGate := e.distance(a.PosNode, a.GateNode)
 	if math.IsInf(float64(distToGate), 1) {
 		distToGate = e.MaxDist
 	}
@@ -115,6 +131,16 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	timeBuffer := timeRemaining - etaToGate
 	bufferNorm := util.Clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
 	localOcc := util.Clamp01(float32(e.Queues.Occupancy(a.PosNode)) / MaxQueueLenNorm)
+
+	// Thermal features
+	currentTemp := e.getTemperature(a.PosNode)
+	comfortTemp := a.Profile.ComfortTemp
+	if comfortTemp == 0 {
+		comfortTemp = 21.0 // Default comfort temp
+	}
+	tempDeviation := currentTemp - comfortTemp
+	tempDeviationNorm := util.Clamp01((tempDeviation + MaxTempDeviation) / (2 * MaxTempDeviation))
+	thermalDiscomfort := util.Clamp01(util.Abs(tempDeviation) / MaxTempDeviation * a.Profile.ThermalSensitivity)
 
 	writeSelf([]float32{
 		// Needs (8)
@@ -149,48 +175,62 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		queuePos,
 		queueWaited,
 		smokerLevel,
-		// Buffer (4)
+		// Buffer + Thermal (8)
 		bufferNorm,
 		localOcc,
-		0, // padding (was weather_comfort)
-		0, // padding
+		tempDeviationNorm,
+		thermalDiscomfort,
+		0, 0, 0, 0, // padding for future use
 	})
 
-	// === Action candidate entities (30 actions × 7 dims each) ===
+	// === Action candidate entities (30 actions × 8 dims each) ===
 	for actIdx := 0; actIdx < agent.ActionCount; actIdx++ {
 		act := agent.Action(actIdx)
 		target := e.ChooseTargetForAction(a, act)
 
-		// 1. Distance - normalized distance to target
-		d := e.Airport.Distance(a.PosNode, target)
+		// Calculate visibility based on hops distance
+		visibility := e.getVisibility(a.PosNode, target)
+
+		// 1. Distance - normalized distance to target (always known)
+		d := e.distance(a.PosNode, target)
 		if math.IsInf(float64(d), 1) {
 			d = e.MaxDist
 		}
 		distNorm := util.Clamp01(d / e.MaxDist)
 
-		// 2. Queue length - how many people in queue (helps agent avoid long queues)
-		queueLen := float32(0)
-		if target >= 0 {
-			queueLen = float32(e.Queues.Occupancy(target))
+		// 2. Queue length - only visible within HopsQueueVisible
+		queueLenNorm := float32(0)
+		if visibility >= VisibilityQueue && target >= 0 {
+			queueLen := float32(e.Queues.Occupancy(target))
+			queueLenNorm = util.Clamp01(queueLen / MaxQueueLenNorm)
 		}
-		queueLenNorm := util.Clamp01(queueLen / MaxQueueLenNorm)
 
-		// 3. Service time - base service duration for this action (allows runtime changes)
+		// 3. Service time - only visible within HopsFullInfo
+		serviceTimeNorm := float32(0)
+		if visibility >= VisibilityFull {
 		serviceTime := act.ServiceTimeSec()
 		if target >= 0 && target < len(e.Airport.Nodes) {
-			// Use node's base service time if available (for stage actions)
 			node := e.Airport.Nodes[target]
 			if node.BaseServiceSec > 0 {
 				serviceTime = node.BaseServiceSec
 			}
 		}
-		serviceTimeNorm := util.Clamp01(serviceTime / MaxServiceTimeSec)
+			serviceTimeNorm = util.Clamp01(serviceTime / MaxServiceTimeSec)
+		}
 
-		// 4. Total time - walk + queue + service (computed estimate)
+		// 4. Total time - only visible within HopsFullInfo
+		totalTimeNorm := float32(0)
+		if visibility >= VisibilityFull && target >= 0 {
 		walkTime := d / WalkingSpeedMps
+			queueLen := float32(e.Queues.Occupancy(target))
 		queueWaitTime := queueLen * 30.0 // ~30s per person in queue
+			serviceTime := act.ServiceTimeSec()
+			if target < len(e.Airport.Nodes) && e.Airport.Nodes[target].BaseServiceSec > 0 {
+				serviceTime = e.Airport.Nodes[target].BaseServiceSec
+			}
 		totalTime := walkTime + queueWaitTime + serviceTime
-		totalTimeNorm := util.Clamp01(totalTime / (5 * 60)) // Normalize to 5 minutes
+			totalTimeNorm = util.Clamp01(totalTime / (5 * 60))
+		}
 
 		// 5. Is legal
 		isLegal := float32(0)
@@ -201,8 +241,16 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		// 6. Need urgency - urgency of need this action addresses
 		needUrgency := e.urgencyForAction(a, act)
 
-		// 7. Padding (reserved for future use)
-		padding := float32(0)
+		// 7. Visibility level (0=far, 0.5=queue, 1=full)
+		visibilityLevel := float32(visibility) / 2.0
+
+		// 8. Target temperature (normalized deviation from comfort, if visible)
+		targetTempNorm := float32(0.5) // Neutral if not visible
+		if visibility >= VisibilityQueue && target >= 0 {
+			targetTemp := e.getTemperature(target)
+			targetTempDev := targetTemp - comfortTemp
+			targetTempNorm = util.Clamp01((targetTempDev + MaxTempDeviation) / (2 * MaxTempDeviation))
+		}
 
 		writeAction(actIdx, []float32{
 			distNorm,
@@ -211,11 +259,54 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 			totalTimeNorm,
 			isLegal,
 			needUrgency,
-			padding,
+			visibilityLevel,
+			targetTempNorm,
 		})
 	}
 
 	return obs
+}
+
+// getVisibility returns the visibility level for a target POI based on distance.
+func (e *Env) getVisibility(fromNode, toNode int) POIVisibility {
+	if e.Grid == nil {
+		// Fallback: full visibility if no grid (old behavior)
+		return VisibilityFull
+	}
+
+	hops := e.Grid.HopsDistance(fromNode, toNode)
+
+	if hops <= HopsFullInfo {
+		return VisibilityFull
+	}
+	if hops <= HopsQueueVisible {
+		return VisibilityQueue
+	}
+	return VisibilityFar
+}
+
+// getTemperature returns the temperature at a node.
+func (e *Env) getTemperature(nodeID int) float32 {
+	if e.Grid == nil {
+		return 21.0 // Default comfortable temp if no grid
+	}
+	return e.Grid.GetTemperatureByID(nodeID)
+}
+
+// distance returns the distance between two nodes using PathCache if available.
+func (e *Env) distance(from, to int) float32 {
+	if e.PathCache != nil {
+		return e.PathCache.Distance(from, to)
+	}
+	// Fallback to precomputed distances
+	if e.Airport.Dist != nil {
+		return e.Airport.Distance(from, to)
+	}
+	// Last resort: estimate using grid
+	if e.Grid != nil {
+		return e.Grid.ManhattanDistance(from, to)
+	}
+	return float32(math.Inf(1))
 }
 
 func (e *Env) urgencyForAction(a *agent.Agent, act agent.Action) float32 {

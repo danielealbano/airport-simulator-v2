@@ -381,21 +381,21 @@ func TestObserve(t *testing.T) {
 }
 
 func TestObsSize(t *testing.T) {
-	// ObsSize = SelfDim (32) + ActionCount (30) * ActionDim (7) = 242
+	// ObsSize = SelfDim (36) + ActionCount (30) * ActionDim (8) = 276
 	expected := SelfDim + agent.ActionCount*ActionDim
 	if ObsSize != expected {
 		t.Errorf("ObsSize should be %d, got %d", expected, ObsSize)
 	}
 
-	// Verify dimensions
-	if SelfDim != 32 {
-		t.Errorf("SelfDim should be 32, got %d", SelfDim)
+	// Verify dimensions (updated for thermal + visibility features)
+	if SelfDim != 36 {
+		t.Errorf("SelfDim should be 36, got %d", SelfDim)
 	}
-	if ActionDim != 7 {
-		t.Errorf("ActionDim should be 7, got %d", ActionDim)
+	if ActionDim != 8 {
+		t.Errorf("ActionDim should be 8, got %d", ActionDim)
 	}
-	if ObsSize != 242 {
-		t.Errorf("ObsSize should be 242, got %d", ObsSize)
+	if ObsSize != 276 {
+		t.Errorf("ObsSize should be 276, got %d", ObsSize)
 	}
 }
 
@@ -723,20 +723,32 @@ func TestPostSecurityAgentStaysInAirside(t *testing.T) {
 
 func TestStartWalking_WalkPathMode(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
-	ap := airport.Generate(cfg)
+	result := airport.GenerateWithGrid(cfg)
+	ap := result.Airport
+	grid := result.Grid
+	pathCache := airport.NewPathCache(grid)
+
 	env := NewEnv(ap, 1, 42, 60*60, true, config.DefaultRewardCfg()) // walkPath = true
+	env.Grid = grid
+	env.PathCache = pathCache
 
 	a := &env.Agents[0]
 	target := a.CheckinNode
 
+	// Ensure agent has a valid starting position
+	if a.PosNode < 0 || a.PosNode >= len(ap.Nodes) {
+		t.Fatalf("agent has invalid PosNode: %d", a.PosNode)
+	}
+
 	env.StartWalking(a, target)
 
 	if !a.Walking.Active {
-		t.Error("walking should be active")
+		t.Errorf("walking should be active (from %d to %d)", a.PosNode, target)
 	}
 	if len(a.Walking.Path) < 2 {
-		t.Errorf("walk-path mode should have path with at least 2 nodes, got %d", len(a.Walking.Path))
+		t.Errorf("walk-path mode should have path with at least 2 nodes, got %d (from %d to %d)", len(a.Walking.Path), a.PosNode, target)
 	}
+	if len(a.Walking.Path) > 0 {
 	// First node should be current position
 	if a.Walking.Path[0] != a.PosNode {
 		t.Error("path should start at current position")
@@ -744,6 +756,7 @@ func TestStartWalking_WalkPathMode(t *testing.T) {
 	// Last node should be target
 	if a.Walking.Path[len(a.Walking.Path)-1] != target {
 		t.Error("path should end at target")
+		}
 	}
 }
 

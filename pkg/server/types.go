@@ -22,9 +22,27 @@ type EdgeDTO struct {
 
 // AirportDTO represents the airport map.
 type AirportDTO struct {
-	Nodes []NodeDTO `json:"nodes"`
-	Edges []EdgeDTO `json:"edges"`
-	Zones []ZoneDTO `json:"zones"`
+	Nodes       []NodeDTO       `json:"nodes"`
+	Edges       []EdgeDTO       `json:"edges"`
+	Zones       []ZoneDTO       `json:"zones"`
+	ThermalData *ThermalDataDTO `json:"thermalData,omitempty"`
+}
+
+// RadiatorDTO represents a heat source in the airport.
+type RadiatorDTO struct {
+	CellX  int     `json:"cellX"`
+	CellY  int     `json:"cellY"`
+	Power  float32 `json:"power"`
+	Radius float32 `json:"radius"`
+}
+
+// ThermalDataDTO represents the thermal map of the airport.
+type ThermalDataDTO struct {
+	CellSize     float32       `json:"cellSize"`
+	GridWidth    int           `json:"gridWidth"`
+	GridHeight   int           `json:"gridHeight"`
+	Temperatures [][]float32   `json:"temperatures"` // 2D grid of temperatures
+	Radiators    []RadiatorDTO `json:"radiators"`
 }
 
 // ZoneDTO represents zone bounds for rendering.

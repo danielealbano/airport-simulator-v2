@@ -36,14 +36,16 @@ func randomNeeds(r *rand.Rand, smokerLevel float32) agent.Needs {
 
 func randomProfile(r *rand.Rand) agent.Profile {
 	return agent.Profile{
-		Introvert:      r.Float32(),
-		StressProne:    r.Float32(),
-		Patience:       r.Float32(),
-		WorkType:       agent.WorkType(r.Intn(3)),
-		SmokerLevel:    randomSmokerLevel(r),
-		BladderControl: 0.3 + r.Float32()*0.7, // 0.3-1.0: most people have decent control
-		BowelControl:   0.3 + r.Float32()*0.7,
-		FatigueControl: 0.3 + r.Float32()*0.7,
+		Introvert:          r.Float32(),
+		StressProne:        r.Float32(),
+		Patience:           r.Float32(),
+		WorkType:           agent.WorkType(r.Intn(3)),
+		SmokerLevel:        randomSmokerLevel(r),
+		BladderControl:     0.3 + r.Float32()*0.7, // 0.3-1.0: most people have decent control
+		BowelControl:       0.3 + r.Float32()*0.7,
+		FatigueControl:     0.3 + r.Float32()*0.7,
+		ThermalSensitivity: 0.2 + r.Float32()*0.6, // 0.2-0.8: varying sensitivity to temperature
+		ComfortTemp:        18.0 + r.Float32()*6.0, // 18-24°C: individual comfort preferences
 	}
 }
 

@@ -30,15 +30,17 @@ func NewEpisodeStats() *EpisodeStats {
 
 // Env represents the simulation environment.
 type Env struct {
-	Airport  *airport.Airport
-	Agents   []agent.Agent
-	Queues   *QueueManager
-	Flights  *FlightSchedule
-	Stats    *EpisodeStats
-	NowSec   float32
-	MaxDist  float32
-	WalkPath bool // When true, agents walk through waypoints step-by-step
-	rand     *rand.Rand
+	Airport   *airport.Airport
+	Grid      *airport.Grid      // Grid for cell-based movement and thermal
+	PathCache *airport.PathCache // Precomputed paths for fast pathfinding
+	Agents    []agent.Agent
+	Queues    *QueueManager
+	Flights   *FlightSchedule
+	Stats     *EpisodeStats
+	NowSec    float32
+	MaxDist   float32
+	WalkPath  bool // When true, agents walk through waypoints step-by-step
+	rand      *rand.Rand
 }
 
 // pow32 computes x^y for float32 values.
@@ -207,10 +209,28 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCf
 			urgencyPanic = cfg.PanicRatePerSec * dt * urgency * 1.2 // Reduced from 12x
 		}
 
-		// NOTE: Need-based panic cascade disabled to reduce training noise.
-		// Keeping only crowd and urgency panic as useful learning signals.
+		// Thermal discomfort panic: temperature deviation from comfort increases stress
+		thermalPanic := float32(0)
+		if e.Grid != nil {
+			currentTemp := e.Grid.GetTemperatureByID(a.PosNode)
+			comfortTemp := a.Profile.ComfortTemp
+			if comfortTemp == 0 {
+				comfortTemp = 21.0 // Default
+			}
+			tempDeviation := currentTemp - comfortTemp
+			if tempDeviation < 0 {
+				tempDeviation = -tempDeviation
+			}
+			// Thermal discomfort based on deviation and sensitivity
+			// Max effect at 10°C deviation
+			thermalFactor := util.Clamp01(tempDeviation/10.0) * a.Profile.ThermalSensitivity
+			thermalPanic = cfg.PanicRatePerSec * dt * thermalFactor * 0.5
+		}
 
-		totalPanic := (crowdPanic + urgencyPanic) * panicMod
+		// NOTE: Need-based panic cascade disabled to reduce training noise.
+		// Keeping only crowd, urgency, and thermal panic as useful learning signals.
+
+		totalPanic := (crowdPanic + urgencyPanic + thermalPanic) * panicMod
 
 		// Panic reduction: if all other needs are below threshold, panic can reduce
 		allNeedsLow := a.Needs.Hunger < cfg.PanicReductionThreshold &&

@@ -17,7 +17,7 @@ func isBorderNode(t NodeType) bool {
 	return t == NodeEntrance || t == NodeGate
 }
 
-// placementHelper manages spaced node placement.
+// placementHelper manages spaced node placement (legacy, for old generation).
 type placementHelper struct {
 	cfg   GenerateCfg
 	nodes []Node
@@ -54,19 +54,25 @@ const zoneEdgeMargin float32 = 2.0
 // ensuring zone visualizations don't overlap when nodes are near borders.
 func (p *placementHelper) randPosInZone(z Zone) (float32, float32) {
 	m := zoneEdgeMargin
+	zOutW := float32(p.cfg.ZOutW)
+	zOutH := float32(p.cfg.ZOutH)
+	z0W := float32(p.cfg.Z0W)
+	z1W := float32(p.cfg.Z1W)
+	height := float32(p.cfg.Height)
+
 	switch z {
 	case ZoneOutside:
-		w := p.cfg.ZOutW - 2*m
-		h := p.cfg.ZOutH - 2*m
+		w := zOutW - 2*m
+		h := zOutH - 2*m
 		return m + p.rng.Float32()*w, m + p.rng.Float32()*h
 	case ZoneLandside:
-		w := p.cfg.Z0W - 2*m
-		h := p.cfg.Z0H - 2*m
-		return p.cfg.ZOutW + m + p.rng.Float32()*w, m + p.rng.Float32()*h
+		w := z0W - 2*m
+		h := height - 2*m
+		return zOutW + m + p.rng.Float32()*w, m + p.rng.Float32()*h
 	case ZoneAirside:
-		w := p.cfg.Z1W - 2*m
-		h := p.cfg.Z1H - 2*m
-		return p.cfg.ZOutW + p.cfg.Z0W + m + p.rng.Float32()*w, m + p.rng.Float32()*h
+		w := z1W - 2*m
+		h := height - 2*m
+		return zOutW + z0W + m + p.rng.Float32()*w, m + p.rng.Float32()*h
 	default:
 		return 0, 0
 	}
@@ -74,6 +80,8 @@ func (p *placementHelper) randPosInZone(z Zone) (float32, float32) {
 
 // isValidPosition checks if a position satisfies all spacing constraints.
 func (p *placementHelper) isValidPosition(x, y float32, nodeType NodeType) bool {
+	minPOIDist := float32(p.cfg.MinPOIDist)
+
 	for _, n := range p.nodes {
 		d := distXY(x, y, n.X, n.Y)
 
@@ -86,26 +94,26 @@ func (p *placementHelper) isValidPosition(x, y float32, nodeType NodeType) bool 
 		// since they're intentionally placed on zone boundaries
 		if isBorderNode(nodeType) && n.Zone != p.nodeZone(nodeType, x) {
 			// Allow half the minimum distance for cross-zone proximity
-			if d < p.cfg.MinNodeDist/2 {
+			if d < minPOIDist/2 {
 				return false
 			}
 			continue
 		}
 
 		// Check minimum global distance
-		if d < p.cfg.MinNodeDist {
+		if d < minPOIDist {
 			return false
 		}
 
 		// Check distance from critical nodes (for non-critical POI placement)
 		if !isCriticalType(nodeType) && isCriticalType(n.Type) {
-			if d < p.cfg.MinCriticalDist {
+			if d < minPOIDist*1.5 {
 				return false
 			}
 		}
 
 		// Check same-type distance
-		if nodeType == n.Type && d < p.cfg.MinSameTypeDist {
+		if nodeType == n.Type && d < minPOIDist {
 			return false
 		}
 	}
@@ -114,6 +122,9 @@ func (p *placementHelper) isValidPosition(x, y float32, nodeType NodeType) bool 
 
 // nodeZone determines which zone a node at position x would belong to based on its type.
 func (p *placementHelper) nodeZone(nodeType NodeType, x float32) Zone {
+	zOutW := float32(p.cfg.ZOutW)
+	z0W := float32(p.cfg.Z0W)
+
 	// Entrances are in landside even when on the border
 	if nodeType == NodeEntrance {
 		return ZoneLandside
@@ -123,10 +134,10 @@ func (p *placementHelper) nodeZone(nodeType NodeType, x float32) Zone {
 		return ZoneAirside
 	}
 	// Default zone detection by X position
-	if x < p.cfg.ZOutW {
+	if x < zOutW {
 		return ZoneOutside
 	}
-	if x < p.cfg.ZOutW+p.cfg.Z0W {
+	if x < zOutW+z0W {
 		return ZoneLandside
 	}
 	return ZoneAirside
@@ -159,4 +170,3 @@ func placeGateWithRetry(placer *placementHelper, x, y, minX, maxX, minY, maxY fl
 	// Could not find valid position - skip this gate
 	return 0, 0, false
 }
-

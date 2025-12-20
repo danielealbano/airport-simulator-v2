@@ -124,21 +124,11 @@ export function ScoreChart({ timeline, incompleteEvents, minTime, maxTime }: Sco
   const segments = buildColoredSegments(points);
   const zeroY = toY(0);
 
-  // Count incomplete events for header
-  const incompleteCount = incompletePoints.length;
-
   return (
     <div className="flex flex-col">
       {/* Label */}
       <div className="flex items-center justify-between mb-0.5">
-        <div className="flex items-center gap-2">
-          <h4 className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase">Score</h4>
-          {incompleteCount > 0 && (
-            <span className="text-[8px] font-mono text-amber-400">
-              ({incompleteCount} abandon{incompleteCount > 1 ? 's' : ''})
-            </span>
-          )}
-        </div>
+        <h4 className="text-[10px] font-semibold text-[var(--text-secondary)] uppercase">Score</h4>
         <div className="flex items-center gap-3 text-[8px] font-mono text-[var(--text-secondary)]">
           <span>Min: <span className={rawMin < 0 ? 'text-red-400' : 'text-green-400'}>{rawMin.toFixed(1)}</span></span>
           <span>Max: <span className={rawMax >= 0 ? 'text-green-400' : 'text-red-400'}>{rawMax >= 0 ? '+' : ''}{rawMax.toFixed(1)}</span></span>
@@ -187,24 +177,8 @@ export function ScoreChart({ timeline, incompleteEvents, minTime, maxTime }: Sco
         {points.map((p, i) => {
           const xPercent = toX(p.time);
           const yPercent = toY(p.score);
-          
-          if (p.isIncomplete) {
-            // Incomplete events: amber diamond marker
-            return (
-              <div
-                key={`marker-${i}`}
-                className="absolute w-2.5 h-2.5 bg-amber-500 border border-amber-300"
-                style={{
-                  left: `${xPercent}%`,
-                  top: `${yPercent}%`,
-                  transform: 'translate(-50%, -50%) rotate(45deg)',
-                }}
-              />
-            );
-          }
-          
-          // Normal timeline: circle marker
           const color = p.score >= 0 ? '#4ade80' : '#f87171';
+          
           return (
             <div
               key={`marker-${i}`}
@@ -243,11 +217,9 @@ export function ScoreChart({ timeline, incompleteEvents, minTime, maxTime }: Sco
         {hoveredPoint && (
           <div
             className={`absolute px-1.5 py-0.5 rounded text-[9px] font-mono font-medium pointer-events-none whitespace-nowrap z-10 ${
-              hoveredPoint.point.isIncomplete
-                ? 'bg-amber-500/90 text-white'
-                : hoveredPoint.point.score >= 0 
-                  ? 'bg-green-500/90 text-white' 
-                  : 'bg-red-500/90 text-white'
+              hoveredPoint.point.score >= 0 
+                ? 'bg-green-500/90 text-white' 
+                : 'bg-red-500/90 text-white'
             }`}
             style={{
               left: `${Math.max(0, Math.min(100, hoveredPoint.xPercent))}%`,
@@ -255,13 +227,7 @@ export function ScoreChart({ timeline, incompleteEvents, minTime, maxTime }: Sco
               transform: 'translate(-50%, -150%)',
             }}
           >
-            {hoveredPoint.point.isIncomplete && (
-              <span className="mr-1">⚠</span>
-            )}
             {hoveredPoint.point.score >= 0 ? '+' : ''}{hoveredPoint.point.score.toFixed(1)}
-            {hoveredPoint.point.isIncomplete && hoveredPoint.point.reason && (
-              <span className="ml-1 opacity-75">({hoveredPoint.point.reason})</span>
-            )}
           </div>
         )}
         
