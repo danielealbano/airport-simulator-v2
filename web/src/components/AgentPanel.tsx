@@ -2,11 +2,13 @@ import { useState } from 'react';
 import type { AgentDTO, NodeDTO } from '../types';
 import { AgentTimeline } from './AgentTimeline';
 import { TimelineDebugModal } from './TimelineDebugModal';
+import { getActionDisplayInfo, getProgressInfoByStage } from '../utils/actions';
 
 interface AgentPanelProps {
   agent: AgentDTO | null;
   nodes: NodeDTO[];
   nowSec: number;
+  onHoverTimelineNode?: (nodeId: number | null) => void;
 }
 
 function NeedBar({ label, value, icon, color }: { label: string; value: number; icon: string; color: string }) {
@@ -62,56 +64,12 @@ function StageProgress({ stage }: { stage: string }) {
   );
 }
 
-// Get checkpoint-specific info for progress actions based on stage
-function getProgressInfoByStage(stage: string): { label: string; icon: string; color: string } {
-  switch (stage) {
-    case 'to_entrance':
-      return { label: 'Entering', icon: '🚪', color: '#22c55e' };    // Green-500
-    case 'to_checkin':
-      return { label: 'Check-in', icon: '🎫', color: '#a3e635' };    // Lime-400
-    case 'to_security':
-      return { label: 'Security', icon: '🔐', color: '#f59e0b' };    // Amber-500
-    case 'to_gate':
-      return { label: 'At Gate', icon: '🛫', color: '#6366f1' };     // Indigo-500
-    default:
-      return { label: 'Moving', icon: '🚶', color: '#3b82f6' };      // Blue-500
-  }
-}
-
 function getActionInfo(action: string, stage?: string): { label: string; icon: string; color: string } {
-  if (action === 'progress') {
+  // Handle stage progression actions
+  if (action === 'enter_airport' || action === 'checkin' || action === 'security_entry' || action === 'board') {
     return getProgressInfoByStage(stage || '');
   }
-  switch (action) {
-    case 'food':
-      return { label: 'Eating', icon: '🍔', color: '#ea580c' };           // Orange-600
-    case 'drink':
-      return { label: 'Drinking', icon: '🥤', color: '#0891b2' };         // Cyan-600
-    case 'pee':
-      return { label: 'Bathroom', icon: '🚽', color: '#c026d3' };         // Fuchsia-600
-    case 'poo':
-      return { label: 'Bathroom', icon: '💩', color: '#78350f' };         // Amber-900
-    case 'pee_on_ground':
-      return { label: 'Peeing (ground)', icon: '😳', color: '#facc15' };  // Yellow-400
-    case 'poo_on_ground':
-      return { label: 'Pooping (ground)', icon: '😱', color: '#dc2626' }; // Red-600
-    case 'bench':
-      return { label: 'Resting', icon: '💺', color: '#7c3aed' };          // Violet-600
-    case 'social':
-      return { label: 'Socializing', icon: '💬', color: '#db2777' };      // Pink-600
-    case 'calm':
-      return { label: 'Calming down', icon: '🧘', color: '#0f766e' };     // Teal-700
-    case 'sleep_on_ground':
-      return { label: 'Sleeping (ground)', icon: '😴', color: '#1e3a8a' }; // Blue-900
-    case 'talk_to_passenger':
-      return { label: 'Chatting', icon: '🗣️', color: '#f472b6' };         // Pink-400
-    case 'wait':
-      return { label: 'Waiting', icon: '⏳', color: '#9ca3af' };          // Gray-400
-    case 'smoke':
-      return { label: 'Smoking', icon: '🚬', color: '#a16207' };          // Yellow-700
-    default:
-      return { label: action, icon: '❓', color: '#9ca3af' };
-  }
+  return getActionDisplayInfo(action);
 }
 
 function getZoneName(zone: number): string {
@@ -144,7 +102,7 @@ function formatTime(seconds: number): string {
   return `${sign}${mins}:${secs.toString().padStart(2, '0')}`;
 }
 
-export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
+export function AgentPanel({ agent, nodes, nowSec, onHoverTimelineNode }: AgentPanelProps) {
   const [showDebug, setShowDebug] = useState(false);
   
   if (!agent) {
@@ -314,7 +272,8 @@ export function AgentPanel({ agent, nodes, nowSec }: AgentPanelProps) {
             <AgentTimeline 
               timeline={agent.timeline}
               nowSec={nowSec} 
-              maxTimeSec={agent.departAtSec} 
+              maxTimeSec={agent.departAtSec}
+              onHoverNode={onHoverTimelineNode}
             />
           ) : (
             <div className="text-center text-[var(--text-secondary)] text-xs py-2">

@@ -135,7 +135,6 @@ func Generate(cfg GenerateCfg) *Airport {
 			Y:              y,
 			BaseServiceSec: 0,
 			Capacity:       0, // 0 = no limit (for waypoints and mandatory checkpoints)
-			Cuisine:        -1, // Default: not a food node
 		})
 		placer.update(nodes)
 		return id
@@ -368,10 +367,7 @@ func Generate(cfg GenerateCfg) *Airport {
 			return id
 		}
 		for i := 0; i < food; i++ {
-			id := addSpacedPOI(NodeFood, 2)
-			if id >= 0 {
-				nodes[id].Cuisine = int8(r.Intn(CuisineCount)) // Random cuisine type
-			}
+			addSpacedPOI(NodeFood, 2)
 		}
 		for i := 0; i < drink; i++ {
 			addSpacedPOI(NodeDrink, 2)

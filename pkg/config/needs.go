@@ -31,6 +31,13 @@ type NeedsCfg struct {
 	// Panic auto-reduction when other needs are under control
 	PanicReductionRatePerSec float32 // Rate of panic reduction when calm
 	PanicReductionThreshold  float32 // All needs must be below this for panic to reduce
+
+	// Urgency system: involuntary incidents when needs get too high
+	UrgencyThreshold      float32 // Need level to start urgency (0.85)
+	UrgencyBaseRatePerSec float32 // Base rate: 1/180 = ~3min warning
+	PeeIncidentPanic      float32 // Panic increase on pee accident
+	PooIncidentPanic      float32 // Panic increase on poo accident
+	TiredIncidentPanic    float32 // Panic increase on collapse from exhaustion
 }
 
 // DefaultNeedsCfg returns sensible default needs configuration.
@@ -41,10 +48,10 @@ func DefaultNeedsCfg() NeedsCfg {
 		ThirstRatePerSec: 1.2 / (60 * 60),   // ~50min to full thirst
 		PeeRatePerSec:    0.25 / (60 * 60),  // ~4h to full pee need (slow base, bumped by drinking)
 		PooRatePerSec:    0.125 / (60 * 60), // ~8h to full poo need (slow base, bumped by eating)
-		TiredRatePerSec:  0.6 / (60 * 60),  // ~1.5h to full tired
-		SocialRatePerSec: 0.3 / (60 * 60),  // ~3h to full social need
-		PanicRatePerSec:  0.6 / (60 * 60),  // Base rate, modified by context
-		SmokeRatePerSec:  1.0 / (30 * 60),  // ~30min to full for heavy smoker (scaled by SmokerLevel)
+		TiredRatePerSec:  0.6 / (60 * 60),   // ~1.5h to full tired
+		SocialRatePerSec: 0.3 / (60 * 60),   // ~3h to full social need
+		PanicRatePerSec:  0.6 / (60 * 60),   // Base rate, modified by context
+		SmokeRatePerSec:  1.0 / (30 * 60),   // ~30min to full for heavy smoker (scaled by SmokerLevel)
 
 		// Satisfaction gains
 		EatGain:    0.7,
@@ -63,6 +70,13 @@ func DefaultNeedsCfg() NeedsCfg {
 		// Panic auto-reduction: if all needs below 40%, panic reduces at 0.3/hour
 		PanicReductionRatePerSec: 0.3 / (60 * 60),
 		PanicReductionThreshold:  0.4,
+
+		// Urgency system: ~3 min warning time at base control level
+		UrgencyThreshold:      0.85,         // Start urgency when need >= 85%
+		UrgencyBaseRatePerSec: 1.0 / 180.0,  // ~3 min to incident at base rate
+		PeeIncidentPanic:      0.30,         // Panic increase on pee accident
+		PooIncidentPanic:      0.50,         // Panic increase on poo accident
+		TiredIncidentPanic:    0.10,         // Panic increase on collapse
 	}
 }
 
@@ -134,6 +148,23 @@ func (c NeedsCfg) Validate() error {
 	}
 	if c.PanicReductionThreshold < 0 || c.PanicReductionThreshold > 1 {
 		return errors.New("PanicReductionThreshold must be in range [0, 1]")
+	}
+
+	// Urgency system validation
+	if c.UrgencyThreshold < 0 || c.UrgencyThreshold > 1 {
+		return errors.New("UrgencyThreshold must be in range [0, 1]")
+	}
+	if c.UrgencyBaseRatePerSec < 0 {
+		return errors.New("UrgencyBaseRatePerSec must be non-negative")
+	}
+	if c.PeeIncidentPanic < 0 || c.PeeIncidentPanic > 1 {
+		return errors.New("PeeIncidentPanic must be in range [0, 1]")
+	}
+	if c.PooIncidentPanic < 0 || c.PooIncidentPanic > 1 {
+		return errors.New("PooIncidentPanic must be in range [0, 1]")
+	}
+	if c.TiredIncidentPanic < 0 || c.TiredIncidentPanic > 1 {
+		return errors.New("TiredIncidentPanic must be in range [0, 1]")
 	}
 
 	return nil

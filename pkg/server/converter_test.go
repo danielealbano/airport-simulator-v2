@@ -64,9 +64,13 @@ func TestGetActionString(t *testing.T) {
 		input    int
 		expected string
 	}{
-		{0, "progress"},
-		{1, "food"},
-		{13, "wait"},
+		{0, "food_0"},
+		{1, "food_1"},
+		{2, "food_2"},
+		{3, "drink_0"},
+		{24, "wait"},
+		{25, "talk_to_passenger"},
+		{29, "board"},
 		{-1, "unknown"},
 		{100, "unknown"},
 	}
@@ -339,11 +343,11 @@ func TestBuildTaskDTO_SecurityEntryQueue(t *testing.T) {
 	}
 	secEntry := secEntries[0]
 
-	// Set up an agent with a progress task at security entry
+	// Set up an agent with a security entry task
 	a := &simEnv.Agents[0]
 	a.Task = agent.Task{
 		Active:       true,
-		Action:       agent.ActProgress,
+		Action:       agent.ActSecurityEntry,
 		TargetNode:   secEntry,
 		RemainSec:    60,
 		StartedAtSec: 0,
@@ -382,11 +386,11 @@ func TestBuildTaskDTO_CheckinQueue(t *testing.T) {
 	}
 	checkin := checkins[0]
 
-	// Set up an agent with a progress task at checkin
+	// Set up an agent with a checkin task
 	a := &simEnv.Agents[0]
 	a.Task = agent.Task{
 		Active:       true,
-		Action:       agent.ActProgress,
+		Action:       agent.ActCheckin,
 		TargetNode:   checkin,
 		RemainSec:    60,
 		StartedAtSec: 0,
@@ -423,11 +427,11 @@ func TestBuildTaskDTO_GateQueue(t *testing.T) {
 	}
 	gate := gates[0]
 
-	// Set up an agent with a progress task at gate
+	// Set up an agent with a board task at gate
 	a := &simEnv.Agents[0]
 	a.Task = agent.Task{
 		Active:       true,
-		Action:       agent.ActProgress,
+		Action:       agent.ActBoard,
 		TargetNode:   gate,
 		RemainSec:    60,
 		StartedAtSec: 0,
@@ -465,11 +469,11 @@ func TestBuildTaskDTO_NoQueueForWaypoint(t *testing.T) {
 		}
 	}
 
-	// Set up an agent with a progress task at waypoint
+	// Set up an agent with a wait task at waypoint
 	a := &simEnv.Agents[0]
 	a.Task = agent.Task{
 		Active:       true,
-		Action:       agent.ActProgress,
+		Action:       agent.ActWait,
 		TargetNode:   waypoint,
 		RemainSec:    10,
 		StartedAtSec: 0,

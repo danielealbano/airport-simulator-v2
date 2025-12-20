@@ -1,4 +1,5 @@
 import type { AgentDTO } from '../types';
+import { getActionIcon } from '../utils/actions';
 
 interface AgentGridProps {
   agents: AgentDTO[];
@@ -29,25 +30,6 @@ function getStageColor(agent: AgentDTO): string {
     case 'to_gate': return '#06b6d4';
     case 'to_plane': return '#84cc16';
     default: return '#3b82f6';
-  }
-}
-
-function getActionIcon(action: string): string {
-  switch (action) {
-    case 'progress': return '🚶';
-    case 'food': return '🍔';
-    case 'drink': return '🥤';
-    case 'pee': return '🚽';
-    case 'poo': return '💩';
-    case 'pee_on_ground': return '😳';
-    case 'poo_on_ground': return '😱';
-    case 'bench': return '💺';
-    case 'social': return '💬';
-    case 'calm': return '🧘';
-    case 'sleep_on_ground': return '😴';
-    case 'talk_to_passenger': return '🗣️';
-    case 'wait': return '⏳';
-    default: return '❓';
   }
 }
 

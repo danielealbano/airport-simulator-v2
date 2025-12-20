@@ -114,6 +114,24 @@ body {
   fill: var(--accent-red);
 }
 
+/* Node highlight pulse animation for timeline hover */
+@keyframes node-pulse {
+  0% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+.node-highlight-pulse {
+  animation: node-pulse 1s ease-out infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
 /* Custom scrollbar */
 ::-webkit-scrollbar {
   width: 8px;

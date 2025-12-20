@@ -11,56 +11,118 @@ type Action int
 const ActNone Action = -1
 
 const (
-	ActProgress Action = iota // Go to next stage
-	ActFood                   // Go eat at food stall
-	ActDrink                  // Go drink
-	ActPee                    // Go to WC to pee
-	ActPoo                    // Go to WC to poo
-	ActPeeOnGround            // Emergency pee at current position
-	ActPooOnGround            // Emergency poo at current position
-	ActBench                  // Go rest on bench
-	ActSocial                 // Go to social spot
-	ActCalm                   // Go to calm spot
-	ActSmoke                  // Go to smoking area
-	ActSleepOnGround          // Emergency sleep at current position
-	ActTalkToPassenger        // Talk to nearby passenger
-	ActWait                   // Wait in place
+	// Choice actions (x3 candidates each) = 24 actions
+	ActFood_0 Action = iota
+	ActFood_1
+	ActFood_2
+	ActDrink_0
+	ActDrink_1
+	ActDrink_2
+	ActPee_0
+	ActPee_1
+	ActPee_2
+	ActPoo_0
+	ActPoo_1
+	ActPoo_2
+	ActBench_0
+	ActBench_1
+	ActBench_2
+	ActSocial_0
+	ActSocial_1
+	ActSocial_2
+	ActCalm_0
+	ActCalm_1
+	ActCalm_2
+	ActSmoke_0
+	ActSmoke_1
+	ActSmoke_2
+	// Fixed target actions = 6 actions
+	ActWait            // Wait in place
+	ActTalkToPassenger // Talk to nearby passenger
+	ActEnterAirport    // Outside -> Landside (enter through entrance)
+	ActCheckin         // Complete check-in at counter
+	ActSecurityEntry   // Go through security checkpoint
+	ActBoard           // Board the plane at gate
 )
 
 // ActionCount is the total number of actions.
-const ActionCount = 14
+const ActionCount = 30
+
+// Legacy action aliases for compatibility (map to _0 variants)
+const (
+	ActFood   = ActFood_0
+	ActDrink  = ActDrink_0
+	ActPee    = ActPee_0
+	ActPoo    = ActPoo_0
+	ActBench  = ActBench_0
+	ActSocial = ActSocial_0
+	ActCalm   = ActCalm_0
+	ActSmoke  = ActSmoke_0
+)
 
 // String returns the string representation of an Action.
 func (a Action) String() string {
 	switch a {
-	case ActProgress:
-		return "progress"
-	case ActFood:
-		return "food"
-	case ActDrink:
-		return "drink"
-	case ActPee:
-		return "pee"
-	case ActPoo:
-		return "poo"
-	case ActPeeOnGround:
-		return "pee_on_ground"
-	case ActPooOnGround:
-		return "poo_on_ground"
-	case ActBench:
-		return "bench"
-	case ActSocial:
-		return "social"
-	case ActCalm:
-		return "calm"
-	case ActSmoke:
-		return "smoke"
-	case ActSleepOnGround:
-		return "sleep_on_ground"
-	case ActTalkToPassenger:
-		return "talk_to_passenger"
+	case ActFood_0:
+		return "food_0"
+	case ActFood_1:
+		return "food_1"
+	case ActFood_2:
+		return "food_2"
+	case ActDrink_0:
+		return "drink_0"
+	case ActDrink_1:
+		return "drink_1"
+	case ActDrink_2:
+		return "drink_2"
+	case ActPee_0:
+		return "pee_0"
+	case ActPee_1:
+		return "pee_1"
+	case ActPee_2:
+		return "pee_2"
+	case ActPoo_0:
+		return "poo_0"
+	case ActPoo_1:
+		return "poo_1"
+	case ActPoo_2:
+		return "poo_2"
+	case ActBench_0:
+		return "bench_0"
+	case ActBench_1:
+		return "bench_1"
+	case ActBench_2:
+		return "bench_2"
+	case ActSocial_0:
+		return "social_0"
+	case ActSocial_1:
+		return "social_1"
+	case ActSocial_2:
+		return "social_2"
+	case ActCalm_0:
+		return "calm_0"
+	case ActCalm_1:
+		return "calm_1"
+	case ActCalm_2:
+		return "calm_2"
+	case ActSmoke_0:
+		return "smoke_0"
+	case ActSmoke_1:
+		return "smoke_1"
+	case ActSmoke_2:
+		return "smoke_2"
 	case ActWait:
 		return "wait"
+	case ActTalkToPassenger:
+		return "talk_to_passenger"
+	case ActEnterAirport:
+		return "enter_airport"
+	case ActCheckin:
+		return "checkin"
+	case ActSecurityEntry:
+		return "security_entry"
+	case ActBoard:
+		return "board"
 	default:
 		return "unknown"
 	}
@@ -68,8 +130,40 @@ func (a Action) String() string {
 
 // IsGroundAction returns true if action happens at current position without going to a POI.
 func (a Action) IsGroundAction() bool {
+	return a == ActWait
+}
+
+// IsChoiceAction returns true if this action is one of the indexed choice actions (x3 variants).
+func (a Action) IsChoiceAction() bool {
+	return a >= ActFood_0 && a <= ActSmoke_2
+}
+
+// BaseAction returns the _0 variant of a choice action, or the action itself for fixed actions.
+// Example: ActFood_1 -> ActFood_0, ActWait -> ActWait
+func (a Action) BaseAction() Action {
+	if !a.IsChoiceAction() {
+		return a
+	}
+	// Each POI type has 3 variants, so divide by 3 and multiply by 3
+	return Action((int(a) / 3) * 3)
+}
+
+// CandidateIndex returns the candidate index (0, 1, or 2) for choice actions.
+// Returns 0 for fixed actions.
+func (a Action) CandidateIndex() int {
+	if !a.IsChoiceAction() {
+		return 0
+	}
+	return int(a) % 3
+}
+
+// ChoiceActionCount is the number of POI types with choice variants.
+const ChoiceActionCount = 8 // food, drink, pee, poo, bench, social, calm, smoke
+
+// IsStageAction returns true if this is a stage progression action.
+func (a Action) IsStageAction() bool {
 	switch a {
-	case ActPeeOnGround, ActPooOnGround, ActSleepOnGround, ActWait:
+	case ActEnterAirport, ActCheckin, ActSecurityEntry, ActBoard:
 		return true
 	default:
 		return false
@@ -78,123 +172,130 @@ func (a Action) IsGroundAction() bool {
 
 // RequiresPOI returns true if action requires going to a specific POI node.
 func (a Action) RequiresPOI() bool {
-	switch a {
-	case ActFood, ActDrink, ActPee, ActPoo, ActBench, ActSocial, ActCalm, ActSmoke:
+	// All choice actions require POIs
+	if a.IsChoiceAction() {
 		return true
-	default:
-		return false
 	}
+	return false
 }
 
 // TargetNodeType returns the node type required for this action.
 // Returns -1 if action doesn't require a specific node type.
 func (a Action) TargetNodeType() airport.NodeType {
-	switch a {
-	case ActFood:
+	// For choice actions, use the base action to determine node type
+	base := a.BaseAction()
+	switch base {
+	case ActFood_0:
 		return airport.NodeFood
-	case ActDrink:
+	case ActDrink_0:
 		return airport.NodeDrink
-	case ActPee:
+	case ActPee_0:
 		return airport.NodeWC
-	case ActPoo:
+	case ActPoo_0:
 		return airport.NodeWC
-	case ActBench:
+	case ActBench_0:
 		return airport.NodeBench
-	case ActSocial:
+	case ActSocial_0:
 		return airport.NodeSocialSpot
-	case ActCalm:
+	case ActCalm_0:
 		return airport.NodeCalmSpot
-	case ActSmoke:
+	case ActSmoke_0:
 		return airport.NodeSmokingArea
+	}
+	// Fixed actions
+	switch a {
+	case ActEnterAirport:
+		return airport.NodeEntrance
+	case ActCheckin:
+		return airport.NodeCheckin
+	case ActSecurityEntry:
+		return airport.NodeSecurityEntry
+	case ActBoard:
+		return airport.NodeGate
 	default:
 		return airport.NodeType(-1)
 	}
 }
 
 // ServiceTimeSec returns the base service time for this action.
+// Stage actions return 0 as their service time comes from the node's BaseServiceSec.
 func (a Action) ServiceTimeSec() float32 {
-	switch a {
-	case ActProgress:
-		return 0 // Just travel time
-	case ActFood:
+	// For choice actions, use the base action
+	base := a.BaseAction()
+	switch base {
+	case ActFood_0:
 		return 180 // 3 min quick bite
-	case ActDrink:
+	case ActDrink_0:
 		return 90 // 1.5 min
-	case ActPee:
-		return 45 // At urinal
-	case ActPoo:
+	case ActPee_0:
+		return 45 // At WC
+	case ActPoo_0:
 		return 120 // 2 min at stall
-	case ActPeeOnGround:
-		return 20
-	case ActPooOnGround:
-		return 45
-	case ActBench:
+	case ActBench_0:
 		return 180 // 3 min rest
-	case ActSocial:
+	case ActSocial_0:
 		return 180 // 3 min socializing
-	case ActCalm:
+	case ActCalm_0:
 		return 120 // 2 min relaxation
-	case ActSmoke:
+	case ActSmoke_0:
 		return 180 // 3 min cigarette
-	case ActSleepOnGround:
-		return 300 // 5 min nap
+	}
+	// Fixed actions
+	switch a {
 	case ActTalkToPassenger:
 		return 90 // 1.5 min chat
 	case ActWait:
 		return 5
+	case ActEnterAirport, ActCheckin, ActSecurityEntry, ActBoard:
+		return 0 // Service time from node
 	default:
 		return 5
 	}
 }
 
 // PanicPenalty returns the panic increase from performing this action.
-// Ground actions cause embarrassment.
+// Note: Ground actions removed - incidents now handled by urgency system.
 func (a Action) PanicPenalty() float32 {
-	switch a {
-	case ActPeeOnGround:
-		return 0.30
-	case ActPooOnGround:
-		return 0.50
-	case ActSleepOnGround:
-		return 0.10
-	default:
-		return 0
-	}
+	return 0
 }
 
 // IsNeedSatisfying returns true if this action satisfies a need.
 func (a Action) IsNeedSatisfying() bool {
-	switch a {
-	case ActFood, ActDrink, ActPee, ActPoo, ActPeeOnGround, ActPooOnGround,
-		ActBench, ActSocial, ActCalm, ActSmoke, ActSleepOnGround, ActTalkToPassenger:
+	// All choice actions satisfy needs
+	if a.IsChoiceAction() {
 		return true
-	default:
-		return false
 	}
+	// TalkToPassenger also satisfies social need
+	return a == ActTalkToPassenger
 }
 
 // TargetNeedIndex returns the need index this action satisfies, or NeedIdxNone.
 func (a Action) TargetNeedIndex() int {
-	switch a {
-	case ActFood:
+	// For choice actions, use the base action
+	base := a.BaseAction()
+	switch base {
+	case ActFood_0:
 		return NeedIdxHunger
-	case ActDrink:
+	case ActDrink_0:
 		return NeedIdxThirst
-	case ActPee, ActPeeOnGround:
+	case ActPee_0:
 		return NeedIdxPee
-	case ActPoo, ActPooOnGround:
+	case ActPoo_0:
 		return NeedIdxPoo
-	case ActBench, ActSleepOnGround:
+	case ActBench_0:
 		return NeedIdxTired
-	case ActSocial, ActTalkToPassenger:
+	case ActSocial_0:
 		return NeedIdxSocial
-	case ActCalm:
+	case ActCalm_0:
 		return NeedIdxPanic
-	case ActSmoke:
+	case ActSmoke_0:
 		return NeedIdxSmoke
-	default:
-		return NeedIdxNone
 	}
+	// Fixed actions
+	if a == ActTalkToPassenger {
+		return NeedIdxSocial
+	}
+	return NeedIdxNone
 }
 
 // NeedIndex constants for indexing into blocked needs.
@@ -213,26 +314,31 @@ const (
 // BlocksNeed returns the need index that should stop increasing while
 // performing this action, or NeedIdxNone if none.
 func (a Action) BlocksNeed() int {
-	switch a {
-	case ActFood:
+	// For choice actions, use the base action
+	base := a.BaseAction()
+	switch base {
+	case ActFood_0:
 		return NeedIdxHunger
-	case ActDrink:
+	case ActDrink_0:
 		return NeedIdxThirst
-	case ActPee, ActPeeOnGround:
+	case ActPee_0:
 		return NeedIdxPee
-	case ActPoo, ActPooOnGround:
+	case ActPoo_0:
 		return NeedIdxPoo
-	case ActBench, ActSleepOnGround:
+	case ActBench_0:
 		return NeedIdxTired
-	case ActSocial, ActTalkToPassenger:
+	case ActSocial_0:
 		return NeedIdxSocial
-	case ActCalm:
+	case ActCalm_0:
 		return NeedIdxPanic
-	case ActSmoke:
+	case ActSmoke_0:
 		return NeedIdxSmoke
-	default:
-		return NeedIdxNone
 	}
+	// Fixed actions
+	if a == ActTalkToPassenger {
+		return NeedIdxSocial
+	}
+	return NeedIdxNone
 }
 
 // LegalActionsChecker provides context for determining legal actions.
@@ -240,9 +346,13 @@ type LegalActionsChecker struct {
 	Airport         *airport.Airport
 	Phase           CurriculumPhase
 	OtherAgentsNear bool // For TalkToPassenger
+	IsBoardingOpen  bool // For ActBoard
 	// IsQueueFull returns true if the queue at the given node is full.
 	// If nil, queues are assumed to never be full.
 	IsQueueFull func(nodeID int) bool
+	// CandidateCount returns how many reachable candidates exist for a POI type.
+	// If nil, assumes 3 candidates available for each type.
+	CandidateCount func(nodeType airport.NodeType) int
 }
 
 // CurriculumPhase represents the training curriculum phase.
@@ -295,21 +405,31 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Progress: blocked at gate stage if agent has critical needs (can't board)
-	// This signals to the model that it must address needs before boarding
-	if agent.Stage == StageToGate && agent.HasCriticalNeed() {
-		legal[ActProgress] = false
-	} else {
-		legal[ActProgress] = true
-	}
+	// Wait is always legal
 	legal[ActWait] = true
+
+	// Stage progression actions - mutually exclusive based on zone + stage
+	legal[ActEnterAirport] = agent.Zone == airport.ZoneOutside &&
+		agent.Stage == StageToEntrance
+
+	legal[ActCheckin] = agent.Zone == airport.ZoneLandside &&
+		agent.Stage == StageToCheckin
+
+	legal[ActSecurityEntry] = agent.Zone == airport.ZoneLandside &&
+		agent.Stage == StageToSecurity
+
+	// Board: must be in airside, at gate stage, boarding open, no critical needs
+	legal[ActBoard] = agent.Zone == airport.ZoneAirside &&
+		agent.Stage == StageToGate &&
+		checker.IsBoardingOpen &&
+		!agent.HasCriticalNeed()
 
 	// No POIs in outside zone
 	if agent.Zone == airport.ZoneOutside {
 		return legal
 	}
 
-	// Early curriculum phases: only progress + wait
+	// Early curriculum phases: only stage actions + wait
 	if checker.Phase < PhaseFull {
 		return legal
 	}
@@ -317,35 +437,52 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 	// Full phase: check POI availability and queue capacity
 	z := agent.Zone
 
+	// candidateCount returns how many candidates are available for a node type
+	candidateCount := func(t airport.NodeType) int {
+		if checker.CandidateCount != nil {
+			return checker.CandidateCount(t)
+		}
+		// Fallback: count nodes of this type in zone
+		nodes := checker.Airport.GetNodesByTypeZone(z, t)
+		return len(nodes)
+	}
+
 	// hasAvailable checks if a POI type exists and has at least one non-full queue
 	hasAvailable := func(t airport.NodeType) bool {
 		nearest := checker.Airport.NearestNodeOfType(agent.PosNode, z, t)
 		if nearest < 0 {
 			return false
 		}
-		// If no queue checker, assume available
 		if checker.IsQueueFull == nil {
 			return true
 		}
 		return !checker.IsQueueFull(nearest)
 	}
 
-	legal[ActFood] = hasAvailable(airport.NodeFood)
-	legal[ActDrink] = hasAvailable(airport.NodeDrink)
-	legal[ActPee] = hasAvailable(airport.NodeWC)
-	legal[ActPoo] = hasAvailable(airport.NodeWC)
+	// setChoiceActions sets legality for a trio of indexed actions based on candidate count
+	setChoiceActions := func(base Action, nodeType airport.NodeType, extraCheck bool) {
+		if !extraCheck {
+			return
+		}
+		count := candidateCount(nodeType)
+		available := hasAvailable(nodeType)
+		// _0 is legal if at least 1 candidate and not all queues full
+		legal[base] = count >= 1 && available
+		// _1 is legal if at least 2 candidates
+		legal[base+1] = count >= 2 && available
+		// _2 is legal if at least 3 candidates
+		legal[base+2] = count >= 3 && available
+	}
 
-	legal[ActBench] = hasAvailable(airport.NodeBench)
-	legal[ActSocial] = hasAvailable(airport.NodeSocialSpot)
-	legal[ActCalm] = hasAvailable(airport.NodeCalmSpot)
-
-	// Smoke: only for smokers with smoking areas available
-	legal[ActSmoke] = agent.Profile.SmokerLevel > 0 && hasAvailable(airport.NodeSmokingArea)
-
-	// Ground actions: only legal when need is high (>0.8)
-	legal[ActPeeOnGround] = agent.Needs.Pee > 0.8
-	legal[ActPooOnGround] = agent.Needs.Poo > 0.8
-	legal[ActSleepOnGround] = agent.Needs.Tired > 0.8
+	setChoiceActions(ActFood_0, airport.NodeFood, true)
+	setChoiceActions(ActDrink_0, airport.NodeDrink, true)
+	setChoiceActions(ActPee_0, airport.NodeWC, true)
+	setChoiceActions(ActPoo_0, airport.NodeWC, true)
+	setChoiceActions(ActBench_0, airport.NodeBench, true)
+	setChoiceActions(ActSocial_0, airport.NodeSocialSpot, true)
+	setChoiceActions(ActCalm_0, airport.NodeCalmSpot, true)
+	// Smoke: only for smokers
+	setChoiceActions(ActSmoke_0, airport.NodeSmokingArea, agent.Profile.SmokerLevel > 0)
 
 	// Talk to passenger: need someone nearby
 	legal[ActTalkToPassenger] = checker.OtherAgentsNear

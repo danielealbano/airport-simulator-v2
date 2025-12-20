@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { EpisodeMessage, AgentDTO } from '../types';
 import { AgentModal } from './AgentModal';
+import { getActionIcon, getBaseAction } from '../utils/actions';
 
 interface EpisodeModalProps {
   episode: EpisodeMessage;
@@ -21,24 +22,14 @@ function getPOIIcon(type: string): string {
   }
 }
 
-function getActionIcon(action: string): string {
-  switch (action) {
-    case 'progress': return '🚶';
-    case 'food': return '🍔';
-    case 'drink': return '🥤';
-    case 'pee': return '🚽';
-    case 'poo': return '💩';
-    case 'pee_on_ground': return '😳';
-    case 'poo_on_ground': return '😱';
-    case 'bench': return '💺';
-    case 'social': return '💬';
-    case 'calm': return '🧘';
-    case 'smoke': return '🚬';
-    case 'sleep_on_ground': return '😴';
-    case 'talk_to_passenger': return '🗣️';
-    case 'wait': return '⏳';
-    default: return '❓';
+// Group indexed actions by their base action (e.g., food_0, food_1, food_2 -> food)
+function groupActionCounts(actionCounts: Record<string, number>): Record<string, number> {
+  const grouped: Record<string, number> = {};
+  for (const [action, count] of Object.entries(actionCounts)) {
+    const base = getBaseAction(action);
+    grouped[base] = (grouped[base] || 0) + count;
   }
+  return grouped;
 }
 
 function getStageColor(agent: AgentDTO): string {
@@ -151,13 +142,14 @@ export function EpisodeModal({ episode, onClose }: EpisodeModalProps) {
               </h3>
               {stats && Object.keys(stats.actionCounts).length > 0 ? (
                 <div className="flex flex-wrap gap-2">
-                  {Object.entries(stats.actionCounts)
+                  {Object.entries(groupActionCounts(stats.actionCounts))
                     .filter(([, count]) => count > 0)
                     .sort(([, a], [, b]) => b - a)
                     .map(([action, count]) => (
                       <div
                         key={action}
                         className="flex items-center gap-1 px-2 py-1 rounded bg-[var(--bg-secondary)]"
+                        title={action}
                       >
                         <span>{getActionIcon(action)}</span>
                         <span className="text-sm font-mono">{count}</span>

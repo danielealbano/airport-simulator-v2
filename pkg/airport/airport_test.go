@@ -229,6 +229,56 @@ func TestZoneString(t *testing.T) {
 	}
 }
 
+func TestNodeType_HasQueue(t *testing.T) {
+	// Types with queues
+	withQueue := []NodeType{
+		NodeCheckin, NodeSecurityEntry, NodeGate,
+		NodeFood, NodeDrink, NodeWC, NodeBench,
+		NodeSocialSpot, NodeCalmSpot, NodeSmokingArea,
+	}
+	for _, nt := range withQueue {
+		if !nt.HasQueue() {
+			t.Errorf("%s should have queue", nt.String())
+		}
+	}
+
+	// Types without queues
+	withoutQueue := []NodeType{
+		NodeWaypoint, NodeSecurityExit,
+		NodeBusDrop, NodeCarDrop, NodeTaxiDrop, NodeEntrance,
+	}
+	for _, nt := range withoutQueue {
+		if nt.HasQueue() {
+			t.Errorf("%s should not have queue", nt.String())
+		}
+	}
+}
+
+func TestNodeType_HasCapacityLimit(t *testing.T) {
+	// POIs have capacity limit
+	withLimit := []NodeType{
+		NodeFood, NodeDrink, NodeWC, NodeBench,
+		NodeSocialSpot, NodeCalmSpot, NodeSmokingArea,
+	}
+	for _, nt := range withLimit {
+		if !nt.HasCapacityLimit() {
+			t.Errorf("%s should have capacity limit", nt.String())
+		}
+	}
+
+	// Mandatory checkpoints have no limit
+	withoutLimit := []NodeType{
+		NodeCheckin, NodeSecurityEntry, NodeGate,
+		NodeWaypoint, NodeSecurityExit,
+		NodeBusDrop, NodeCarDrop, NodeTaxiDrop, NodeEntrance,
+	}
+	for _, nt := range withoutLimit {
+		if nt.HasCapacityLimit() {
+			t.Errorf("%s should not have capacity limit", nt.String())
+		}
+	}
+}
+
 func TestShortestPath_SameNode(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	a := Generate(cfg)

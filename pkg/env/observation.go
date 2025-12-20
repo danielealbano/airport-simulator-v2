@@ -10,32 +10,31 @@ import (
 
 // Observation dimensions
 const (
-	SelfDim   = 24                                    // Dimensions for self entity
-	ActionDim = 12                                    // Dimensions per action entity (no padding)
-	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 24 + 14*12 = 192
+	SelfDim   = 32                                    // Dimensions for self entity
+	ActionDim = 5                                     // Dimensions per action entity (simplified)
+	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 32 + 30*5 = 182
 )
 
 // Observation normalization constants
 const (
-	WalkingSpeedMps       = 1.6     // Average walking speed in meters per second
-	MaxQueueLenNorm       = 10.0    // Maximum queue length for normalization
-	MaxQueueWaitSec       = 300.0   // Maximum queue wait time (5 minutes) for normalization
-	MaxServiceTimeSec     = 300.0   // Maximum service time (5 minutes) for normalization
-	UrgentDepartureWindow = 10 * 60 // 10 minutes before departure = urgent
+	WalkingSpeedMps   = 1.6   // Average walking speed in meters per second
+	MaxQueueLenNorm   = 10.0  // Maximum queue length for normalization
+	MaxQueueWaitSec   = 300.0 // Maximum queue wait time (5 minutes) for normalization
+	MaxServiceTimeSec = 300.0 // Maximum service time (5 minutes) for normalization
 )
 
 // Observe generates the observation vector for an agent.
 func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	obs := make([]float32, ObsSize)
 
-	// Write self entity (24 dims at start)
+	// Write self entity (32 dims at start)
 	writeSelf := func(vals []float32) {
 		for i := 0; i < SelfDim && i < len(vals); i++ {
 			obs[i] = vals[i]
 		}
 	}
 
-	// Write action entity (12 dims each, starting after self)
+	// Write action entity (5 dims each, starting after self)
 	writeAction := func(actIdx int, vals []float32) {
 		base := SelfDim + actIdx*ActionDim
 		for i := 0; i < ActionDim && i < len(vals); i++ {
@@ -43,11 +42,37 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		}
 	}
 
-	// Self entity (entity 0)
-	timeLeft := util.Clamp01((a.DepartAtSec - e.NowSec) / a.DepartAtSec)
-	stageNorm := float32(a.Stage) / float32(agent.StageDone)
+	// === Self entity features (32 dims) ===
 
-	// Zone one-hot (3 zones: outside=-1, landside=0, airside=1)
+	// Needs (8)
+	hunger := a.Needs.Hunger
+	thirst := a.Needs.Thirst
+	pee := a.Needs.Pee
+	poo := a.Needs.Poo
+	tired := a.Needs.Tired
+	social := a.Needs.Social
+	panic := a.Needs.Panic
+	smoke := a.Needs.Smoke
+
+	// Urgency (3)
+	peeUrgency := a.Needs.PeeUrgency
+	pooUrgency := a.Needs.PooUrgency
+	tiredUrgency := a.Needs.TiredUrgency
+
+	// Control traits (3)
+	bladderControl := a.Profile.BladderControl
+	bowelControl := a.Profile.BowelControl
+	fatigueControl := a.Profile.FatigueControl
+
+	// Profile (3)
+	introvert := a.Profile.Introvert
+	stressProne := a.Profile.StressProne
+	patience := a.Profile.Patience
+
+	// State (5): stage, time_left, zone_one_hot(3)
+	stageNorm := float32(a.Stage) / float32(agent.StageDone)
+	timeLeft := util.Clamp01((a.DepartAtSec - e.NowSec) / a.DepartAtSec)
+	// Zone one-hot
 	zOut, z0, z1 := float32(0), float32(0), float32(0)
 	switch a.Zone {
 	case airport.ZoneOutside:
@@ -58,42 +83,15 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		z1 = 1
 	}
 
-	// Local occupancy
-	localOcc := util.Clamp01(float32(e.Queues.Occupancy(a.PosNode)) / MaxQueueLenNorm)
-
-	// Weather comfort
-	weatherComfort := e.Weather.ComfortScore()
-
-	// Profile features
-	introvert := a.Profile.Introvert
-	stressProne := a.Profile.StressProne
-	patience := a.Profile.Patience
-
-	// Walking state
+	// Context (6): walking, boarding_open, in_queue, queue_pos, queue_waited, smoker_level
 	walking := float32(0)
 	if a.Walking.Active {
 		walking = a.Walking.Progress
 	}
-
-	// Boarding window status
 	boardingOpen := float32(0)
 	if e.IsBoardingOpen(a) {
 		boardingOpen = 1
 	}
-
-	// Time buffer: estimated time to gate vs time remaining
-	distToGate := e.Airport.Distance(a.PosNode, a.GateNode)
-	if math.IsInf(float64(distToGate), 1) {
-		distToGate = e.MaxDist
-	}
-	etaToGate := distToGate / WalkingSpeedMps
-	timeRemaining := a.DepartAtSec - e.NowSec
-	timeBuffer := timeRemaining - etaToGate
-	// Normalize: positive = have buffer, negative = cutting it close
-	// Scale to 30-min boarding window
-	bufferNorm := util.Clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
-
-	// Queue state for abandonment decisions
 	inQueue := float32(0)
 	queuePos := float32(0)
 	queueWaited := float32(0)
@@ -105,115 +103,100 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		}
 		queueWaited = util.Clamp01(e.QueueWaitedSec(a) / MaxQueueWaitSec)
 	}
+	smokerLevel := a.Profile.SmokerLevel
+
+	// Buffer (4): time_buffer, local_occupancy, weather_comfort, padding
+	distToGate := e.Airport.Distance(a.PosNode, a.GateNode)
+	if math.IsInf(float64(distToGate), 1) {
+		distToGate = e.MaxDist
+	}
+	etaToGate := distToGate / WalkingSpeedMps
+	timeRemaining := a.DepartAtSec - e.NowSec
+	timeBuffer := timeRemaining - etaToGate
+	bufferNorm := util.Clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
+	localOcc := util.Clamp01(float32(e.Queues.Occupancy(a.PosNode)) / MaxQueueLenNorm)
+	weatherComfort := e.Weather.ComfortScore()
 
 	writeSelf([]float32{
-		// Needs (7)
-		a.Needs.Hunger,
-		a.Needs.Thirst,
-		a.Needs.Pee,
-		a.Needs.Poo,
-		a.Needs.Tired,
-		a.Needs.Social,
-		a.Needs.Panic,
-		// Stage and time (2)
-		stageNorm,
-		timeLeft,
-		// Zone one-hot (3)
-		zOut, z0, z1,
-		// Context (5)
-		localOcc,
-		weatherComfort,
+		// Needs (8)
+		hunger,
+		thirst,
+		pee,
+		poo,
+		tired,
+		social,
+		panic,
+		smoke,
+		// Urgency (3)
+		peeUrgency,
+		pooUrgency,
+		tiredUrgency,
+		// Control traits (3)
+		bladderControl,
+		bowelControl,
+		fatigueControl,
+		// Profile (3)
 		introvert,
 		stressProne,
 		patience,
-		// State (1)
+		// State (5)
+		stageNorm,
+		timeLeft,
+		zOut, z0, z1,
+		// Context (6)
 		walking,
-		// Time awareness (2)
 		boardingOpen,
-		bufferNorm,
-		// Queue state (3)
 		inQueue,
 		queuePos,
 		queueWaited,
-		// Padding to 24
-		0,
+		smokerLevel,
+		// Buffer (4)
+		bufferNorm,
+		localOcc,
+		weatherComfort,
+		0, // padding
 	})
 
-	// Action candidate entities (entities 1..ActionCount)
+	// === Action candidate entities (30 actions × 5 dims each) ===
 	for actIdx := 0; actIdx < agent.ActionCount; actIdx++ {
 		act := agent.Action(actIdx)
 		target := e.ChooseTargetForAction(a, act)
 
-		// Distance to target
+		// 1. Distance - normalized distance to target
 		d := e.Airport.Distance(a.PosNode, target)
 		if math.IsInf(float64(d), 1) {
 			d = e.MaxDist
 		}
 		distNorm := util.Clamp01(d / e.MaxDist)
 
-		// Occupancy at target
-		occNorm := float32(0)
+		// 2. Total time - walk + queue + service (computed)
+		walkTime := d / WalkingSpeedMps
+		queueTime := float32(0)
 		if target >= 0 {
-			occNorm = util.Clamp01(float32(e.Queues.Occupancy(target)) / MaxQueueLenNorm)
+			queueTime = float32(e.Queues.Occupancy(target)) * 30.0 // ~30s per person in queue
 		}
+		serviceTime := act.ServiceTimeSec()
+		totalTime := walkTime + queueTime + serviceTime
+		totalTimeNorm := util.Clamp01(totalTime / (5 * 60)) // Normalize to 5 minutes
 
-		// Availability
-		avail := float32(0)
+		// 3. Is legal
+		isLegal := float32(0)
 		if legal[actIdx] {
-			avail = 1
+			isLegal = 1
 		}
 
-		// Urgency based on relevant need
-		urg := e.urgencyForAction(a, act)
+		// 4. Need urgency - urgency of need this action addresses
+		needUrgency := e.urgencyForAction(a, act)
 
-		// Stage relevance
-		stageRel := float32(1)
-		if act != agent.ActProgress {
-			if (a.DepartAtSec - e.NowSec) < UrgentDepartureWindow {
-				stageRel = 0.2
-			}
-		}
-
-		// Action type normalized
-		typ := float32(actIdx) / float32(agent.ActionCount)
-
-		// Panic penalty for ground actions
-		panicPen := act.PanicPenalty()
-
-		// Is ground action
-		isGround := float32(0)
-		if act.IsGroundAction() {
-			isGround = 1
-		}
-
-		// Service time normalized
-		svcNorm := util.Clamp01(act.ServiceTimeSec() / MaxServiceTimeSec)
-
-		// Food-specific features (only relevant for ActFood)
-		foodPrefScore := float32(0)
-		foodCuisineNorm := float32(0)
-		if act == agent.ActFood && target >= 0 && target < len(e.Airport.Nodes) {
-			cuisine := e.Airport.Nodes[target].Cuisine
-			if cuisine >= 0 && int(cuisine) < len(a.Profile.FoodPrefs) {
-				foodPrefScore = a.Profile.FoodPrefs[cuisine]
-				foodCuisineNorm = float32(cuisine) / float32(airport.CuisineCount)
-			}
-		}
+		// 5. Padding (reserved)
+		padding := float32(0)
 
 		writeAction(actIdx, []float32{
 			distNorm,
-			occNorm,
-			avail,
-			urg,
-			timeLeft,
-			stageRel,
-			typ,
-			panicPen,
-			isGround,
-			svcNorm,
-			// Food-specific (2)
-			foodPrefScore,
-			foodCuisineNorm,
+			totalTimeNorm,
+			isLegal,
+			needUrgency,
+			padding,
 		})
 	}
 
@@ -221,23 +204,33 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 }
 
 func (e *Env) urgencyForAction(a *agent.Agent, act agent.Action) float32 {
-	switch act {
-	case agent.ActFood:
+	// For choice actions, use the base action to determine the need
+	base := act.BaseAction()
+	switch base {
+	case agent.ActFood_0:
 		return a.Needs.Hunger
-	case agent.ActDrink:
+	case agent.ActDrink_0:
 		return a.Needs.Thirst
-	case agent.ActPee, agent.ActPeeOnGround:
+	case agent.ActPee_0:
 		return a.Needs.Pee
-	case agent.ActPoo, agent.ActPooOnGround:
+	case agent.ActPoo_0:
 		return a.Needs.Poo
-	case agent.ActBench, agent.ActSleepOnGround:
+	case agent.ActBench_0:
 		return a.Needs.Tired
-	case agent.ActSocial, agent.ActTalkToPassenger:
+	case agent.ActSocial_0:
 		return a.Needs.Social
-	case agent.ActCalm:
+	case agent.ActCalm_0:
 		return a.Needs.Panic
-	case agent.ActProgress:
-		// Urgency increases as time runs out
+	case agent.ActSmoke_0:
+		return a.Needs.Smoke
+	}
+
+	// Fixed actions
+	switch act {
+	case agent.ActTalkToPassenger:
+		return a.Needs.Social
+	case agent.ActEnterAirport, agent.ActCheckin, agent.ActSecurityEntry, agent.ActBoard:
+		// Urgency increases as time runs out for all stage actions
 		return 1 - util.Clamp01((a.DepartAtSec-e.NowSec)/a.DepartAtSec)
 	default:
 		return 0

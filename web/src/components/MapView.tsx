@@ -8,6 +8,7 @@ interface MapViewProps {
   onSelectAgent: (id: number | null) => void;
   showWaypoints?: boolean;
   speed?: number; // Speed multiplier for transition calculation
+  highlightedNodeId?: number | null; // Node to highlight (e.g. from timeline hover)
 }
 
 const MIN_ZOOM = 0.5;
@@ -147,7 +148,7 @@ function createCoordTransformer(direction: FlowDirection, maxX: number, maxY: nu
   }
 }
 
-export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false, speed = 1 }: MapViewProps) {
+export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false, speed = 1, highlightedNodeId }: MapViewProps) {
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
@@ -503,15 +504,39 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
         
         const color = NODE_COLORS[node.type] || '#6b7280';
         const icon = NODE_ICONS[node.type];
+        const isHighlighted = highlightedNodeId === node.id;
         
         return (
           <g key={`node-${node.id}`}>
+            {/* Highlight pulse rings */}
+            {isHighlighted && (
+              <>
+                <circle
+                  cx={node.x}
+                  cy={node.y}
+                  r={NODE_VISUAL_RADIUS * 2.5}
+                  fill="none"
+                  stroke="#fbbf24"
+                  strokeWidth={2}
+                  className="node-highlight-pulse"
+                />
+                <circle
+                  cx={node.x}
+                  cy={node.y}
+                  r={NODE_VISUAL_RADIUS * 2}
+                  fill="none"
+                  stroke="#fbbf24"
+                  strokeWidth={1.5}
+                  opacity={1}
+                />
+              </>
+            )}
             <circle
               cx={node.x}
               cy={node.y}
               r={getNodeRadius(node)}
-              fill={color}
-              opacity={isWaypoint ? 0.3 : 0.8}
+              fill={isHighlighted ? '#fbbf24' : color}
+              opacity={isWaypoint ? 0.3 : (isHighlighted ? 1 : 0.8)}
               className="node-marker"
             />
             {icon && !isWaypoint && (

@@ -261,14 +261,17 @@ func calculateAgentPosition(a *agent.Agent, ap *airport.Airport) (float32, float
 // buildNeedsDTO creates a NeedsDTO from an agent.
 func buildNeedsDTO(a *agent.Agent) NeedsDTO {
 	return NeedsDTO{
-		Hunger: a.Needs.Hunger,
-		Thirst: a.Needs.Thirst,
-		Pee:    a.Needs.Pee,
-		Poo:    a.Needs.Poo,
-		Tired:  a.Needs.Tired,
-		Social: a.Needs.Social,
-		Panic:  a.Needs.Panic,
-		Smoke:  a.Needs.Smoke,
+		Hunger:       a.Needs.Hunger,
+		Thirst:       a.Needs.Thirst,
+		Pee:          a.Needs.Pee,
+		Poo:          a.Needs.Poo,
+		Tired:        a.Needs.Tired,
+		Social:       a.Needs.Social,
+		Panic:        a.Needs.Panic,
+		Smoke:        a.Needs.Smoke,
+		PeeUrgency:   a.Needs.PeeUrgency,
+		PooUrgency:   a.Needs.PooUrgency,
+		TiredUrgency: a.Needs.TiredUrgency,
 	}
 }
 
@@ -287,13 +290,10 @@ func buildTaskDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) TaskDTO 
 
 	dto.ServiceSec = a.Task.Action.ServiceTimeSec()
 
-	// Check if task has queue info (POI actions or progress at queue nodes)
-	hasQueue := a.Task.Action.RequiresPOI()
-	if !hasQueue && a.Task.Action == agent.ActProgress && a.Task.TargetNode >= 0 {
-		nodeType := ap.Nodes[a.Task.TargetNode].Type
-		hasQueue = nodeType == airport.NodeCheckin ||
-			nodeType == airport.NodeSecurityEntry ||
-			nodeType == airport.NodeGate
+	// Check if task has queue info using node type
+	hasQueue := false
+	if a.Task.TargetNode >= 0 && a.Task.TargetNode < len(ap.Nodes) {
+		hasQueue = ap.Nodes[a.Task.TargetNode].Type.HasQueue()
 	}
 
 	if hasQueue && a.Task.TargetNode >= 0 {
@@ -344,17 +344,21 @@ func buildTimelineDTO(a *agent.Agent) []TimelineEntryDTO {
 			QueueWaitSec: entry.QueueWaitSec,
 			TargetNode:   entry.TargetNode,
 			NeedsAfter: NeedsDTO{
-				Hunger: entry.NeedsAfter.Hunger,
-				Thirst: entry.NeedsAfter.Thirst,
-				Pee:    entry.NeedsAfter.Pee,
-				Poo:    entry.NeedsAfter.Poo,
-				Tired:  entry.NeedsAfter.Tired,
-				Social: entry.NeedsAfter.Social,
-				Panic:  entry.NeedsAfter.Panic,
-				Smoke:  entry.NeedsAfter.Smoke,
+				Hunger:       entry.NeedsAfter.Hunger,
+				Thirst:       entry.NeedsAfter.Thirst,
+				Pee:          entry.NeedsAfter.Pee,
+				Poo:          entry.NeedsAfter.Poo,
+				Tired:        entry.NeedsAfter.Tired,
+				Social:       entry.NeedsAfter.Social,
+				Panic:        entry.NeedsAfter.Panic,
+				Smoke:        entry.NeedsAfter.Smoke,
+				PeeUrgency:   entry.NeedsAfter.PeeUrgency,
+				PooUrgency:   entry.NeedsAfter.PooUrgency,
+				TiredUrgency: entry.NeedsAfter.TiredUrgency,
 			},
 			ScoreAfter: entry.ScoreAfter,
 			StageAfter: entry.StageAfter.String(),
+			IsIncident: entry.IsIncident,
 		}
 	}
 	return timeline

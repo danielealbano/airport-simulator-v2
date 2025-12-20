@@ -1,55 +1,22 @@
 import { useState } from 'react';
 import type { TimelineEntryDTO } from '../types';
+import { getActionDisplayInfo, getProgressInfoByStage } from '../utils/actions';
 
 interface AgentTimelineProps {
   timeline: TimelineEntryDTO[];
   nowSec?: number;
   maxTimeSec?: number; // Fixed right anchor for stable timeline
+  onHoverNode?: (nodeId: number | null) => void; // Callback when hovering action to show on map
 }
 
-const ACTION_INFO: Record<string, { icon: string; color: string; label: string }> = {
-  // Consumption (warm spectrum)
-  food: { icon: '🍔', color: '#ea580c', label: 'Eating' },           // Orange-600 - warm food
-  drink: { icon: '🥤', color: '#0891b2', label: 'Drinking' },        // Cyan-600 - water
-  // Bathroom (distinct hues)
-  pee: { icon: '🚽', color: '#c026d3', label: 'Bathroom' },          // Fuchsia-600 - bathroom
-  poo: { icon: '💩', color: '#78350f', label: 'Bathroom' },          // Amber-900 - brown
-  pee_on_ground: { icon: '😳', color: '#facc15', label: 'Pee (ground)' },  // Yellow-400 - warning
-  poo_on_ground: { icon: '😱', color: '#dc2626', label: 'Poo (ground)' },  // Red-600 - danger
-  // Rest/Recovery (purple-blue spectrum)
-  bench: { icon: '💺', color: '#7c3aed', label: 'Resting' },         // Violet-600 - restful
-  sleep_on_ground: { icon: '😴', color: '#1e3a8a', label: 'Sleeping' }, // Blue-900 - night
-  calm: { icon: '🧘', color: '#0f766e', label: 'Calming' },          // Teal-700 - deep calm
-  wait: { icon: '⏳', color: '#9ca3af', label: 'Waiting' },          // Gray-400 - neutral
-  // Social (pink spectrum)
-  social: { icon: '💬', color: '#db2777', label: 'Socializing' },    // Pink-600 - social
-  talk_to_passenger: { icon: '🗣️', color: '#f472b6', label: 'Chatting' }, // Pink-400 - lighter chat
-  // Vices
-  smoke: { icon: '🚬', color: '#a16207', label: 'Smoking' },         // Yellow-700 - tobacco brown
-};
-
-// Get checkpoint-specific info for progress actions based on resulting stage
-function getProgressInfoByStage(stage?: string): { icon: string; color: string; label: string } {
-  switch (stage) {
-    case 'to_checkin':
-      return { icon: '🚪', color: '#22c55e', label: 'Entered' };          // Completed entrance
-    case 'to_security':
-      return { icon: '🎫', color: '#a3e635', label: 'Checked-in' };       // Completed checkin
-    case 'to_gate':
-      return { icon: '🔐', color: '#f59e0b', label: 'Through Security' }; // Completed security
-    case 'done':
-      return { icon: '🛫', color: '#6366f1', label: 'Boarded' };          // Completed gate/boarding
-    default:
-      return { icon: '🚶', color: '#3b82f6', label: 'Moving' };           // Walking/no stage change
-  }
-}
-
-// Get display info for a timeline entry
+// Get display info for a timeline entry (handles stage progression and indexed actions)
 function getEntryDisplayInfo(entry: TimelineEntryDTO): { icon: string; color: string; label: string } {
-  if (entry.action === 'progress') {
+  // Handle stage progression actions
+  if (entry.action === 'enter_airport' || entry.action === 'checkin' || 
+      entry.action === 'security_entry' || entry.action === 'board') {
     return getProgressInfoByStage(entry.stageAfter);
   }
-  return ACTION_INFO[entry.action] || { icon: '❓', color: '#9ca3af', label: entry.action };
+  return getActionDisplayInfo(entry.action);
 }
 
 function formatDuration(seconds: number): string {
@@ -119,8 +86,8 @@ function NeedsTooltip({ entry }: NeedsTooltipProps) {
         </span>
       </div>
       
-      {/* Stage for progress actions */}
-      {entry.action === 'progress' && entry.stageAfter && (
+      {/* Stage for progression actions */}
+      {['enter_airport', 'checkin', 'security_entry', 'board'].includes(entry.action) && entry.stageAfter && (
         <div className="flex items-center justify-between mb-2 text-[10px]">
           <span className="text-[var(--text-secondary)]">Stage:</span>
           <span className="font-mono text-blue-400 capitalize">
@@ -167,7 +134,7 @@ function NeedsTooltip({ entry }: NeedsTooltipProps) {
   );
 }
 
-export function AgentTimeline({ timeline, nowSec, maxTimeSec }: AgentTimelineProps) {
+export function AgentTimeline({ timeline, nowSec, maxTimeSec, onHoverNode }: AgentTimelineProps) {
   const [hoveredEntry, setHoveredEntry] = useState<{ entry: TimelineEntryDTO; x: number } | null>(null);
 
   if (!timeline || timeline.length === 0) {
@@ -213,8 +180,12 @@ export function AgentTimeline({ timeline, nowSec, maxTimeSec }: AgentTimelinePro
               onMouseEnter={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 setHoveredEntry({ entry, x: rect.left + rect.width / 2 });
+                onHoverNode?.(entry.targetNode);
               }}
-              onMouseLeave={() => setHoveredEntry(null)}
+              onMouseLeave={() => {
+                setHoveredEntry(null);
+                onHoverNode?.(null);
+              }}
             >
               {/* Queue time - diagonal stripes */}
               {queueWidth > 0 && (

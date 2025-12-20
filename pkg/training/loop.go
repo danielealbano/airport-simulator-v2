@@ -480,6 +480,7 @@ func (t *Trainer) makeChecker(
 		Airport:         ap,
 		Phase:           phase,
 		OtherAgentsNear: simEnv.HasNearbyAgents(a, 20),
+		IsBoardingOpen:  simEnv.IsBoardingOpen(a),
 		IsQueueFull: func(nodeID int) bool {
 			if nodeID < 0 || nodeID >= len(ap.Nodes) {
 				return false
@@ -489,6 +490,9 @@ func (t *Trainer) makeChecker(
 				return false // No capacity limit
 			}
 			return simEnv.Queues.IsQueueFull(nodeID, capacity)
+		},
+		CandidateCount: func(nodeType airport.NodeType) int {
+			return simEnv.CandidateCount(a, nodeType)
 		},
 	}
 }

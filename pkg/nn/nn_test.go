@@ -87,7 +87,7 @@ func TestArgmaxMasked_AllIllegal(t *testing.T) {
 
 func TestEpsilonGreedy_Exploration(t *testing.T) {
 	qvals := make([]float32, agent.ActionCount)
-	qvals[0] = 100.0 // Make ActProgress clearly best
+	qvals[0] = 100.0 // Make ActFood clearly best
 
 	legal := make([]bool, agent.ActionCount)
 	for i := range legal {
@@ -221,8 +221,8 @@ func TestQNet_SyncTarget(t *testing.T) {
 }
 
 func TestObsSize(t *testing.T) {
-	// Verify observation size: 24 (self) + 14 actions × 12 dims = 192
-	expected := 24 + 14*12
+	// Verify observation size: 32 (self) + 30 actions × 5 dims = 182
+	expected := 32 + 30*5
 	if env.ObsSize != expected {
 		t.Errorf("ObsSize should be %d, got %d", expected, env.ObsSize)
 	}

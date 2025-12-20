@@ -351,44 +351,4 @@ func TestSpacingWithDifferentSeeds(t *testing.T) {
 	}
 }
 
-func TestFoodNodesHaveCuisineAssigned(t *testing.T) {
-	cfg := DefaultGenerateCfg()
-	ap := Generate(cfg)
-
-	// Get all food nodes
-	landsideFoods := ap.GetNodesByTypeZone(ZoneLandside, NodeFood)
-	airsideFoods := ap.GetNodesByTypeZone(ZoneAirside, NodeFood)
-	allFoods := append(landsideFoods, airsideFoods...)
-
-	if len(allFoods) == 0 {
-		t.Skip("no food nodes generated")
-	}
-
-	cuisineCounts := make(map[int8]int)
-	for _, id := range allFoods {
-		node := ap.Nodes[id]
-		if node.Cuisine < 0 || int(node.Cuisine) >= CuisineCount {
-			t.Errorf("food node %d has invalid cuisine: %d", id, node.Cuisine)
-		}
-		cuisineCounts[node.Cuisine]++
-	}
-
-	// Verify we have some variety (at least 2 different cuisines if we have enough nodes)
-	if len(allFoods) >= 5 && len(cuisineCounts) < 2 {
-		t.Logf("Warning: all %d food nodes have same cuisine, expected variety", len(allFoods))
-	}
-
-	t.Logf("Food node cuisines distribution: %v", cuisineCounts)
-}
-
-func TestNonFoodNodesHaveNoCuisine(t *testing.T) {
-	cfg := DefaultGenerateCfg()
-	ap := Generate(cfg)
-
-	for _, node := range ap.Nodes {
-		if node.Type != NodeFood && node.Cuisine != -1 {
-			t.Errorf("non-food node %d (%s) should have cuisine -1, got %d",
-				node.ID, node.Type.String(), node.Cuisine)
-		}
-	}
-}
+// Food preference system removed - no cuisine tests needed

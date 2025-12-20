@@ -16,6 +16,7 @@ function App() {
   const [darkMode, setDarkMode] = useState(true);
   const [showHistoryPanel, setShowHistoryPanel] = useState(false);
   const [selectedEpisode, setSelectedEpisode] = useState<EpisodeMessage | null>(null);
+  const [hoveredTimelineNode, setHoveredTimelineNode] = useState<number | null>(null);
 
   const handlePause = useCallback((paused: boolean) => {
     setIsPaused(paused);
@@ -198,6 +199,7 @@ function App() {
             agent={selectedAgent}
             nodes={airport?.nodes ?? []}
             nowSec={state?.nowSec ?? 0}
+            onHoverTimelineNode={setHoveredTimelineNode}
           />
         </div>
 
@@ -211,6 +213,7 @@ function App() {
               onSelectAgent={setSelectedAgentId}
               showWaypoints={settings.showWaypoints}
               speed={speedValue}
+              highlightedNodeId={hoveredTimelineNode}
             />
           </div>
         </div>

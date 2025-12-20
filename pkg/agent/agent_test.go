@@ -30,15 +30,17 @@ func TestActionString(t *testing.T) {
 		a    Action
 		want string
 	}{
-		{ActProgress, "progress"},
-		{ActFood, "food"},
-		{ActPee, "pee"},
-		{ActPoo, "poo"},
-		{ActPeeOnGround, "pee_on_ground"},
-		{ActPooOnGround, "poo_on_ground"},
-		{ActSleepOnGround, "sleep_on_ground"},
+		{ActFood_0, "food_0"},
+		{ActFood_1, "food_1"},
+		{ActFood_2, "food_2"},
+		{ActPee_0, "pee_0"},
+		{ActPoo_0, "poo_0"},
 		{ActTalkToPassenger, "talk_to_passenger"},
 		{ActWait, "wait"},
+		{ActEnterAirport, "enter_airport"},
+		{ActCheckin, "checkin"},
+		{ActSecurityEntry, "security_entry"},
+		{ActBoard, "board"},
 	}
 
 	for _, tt := range tests {
@@ -49,15 +51,12 @@ func TestActionString(t *testing.T) {
 }
 
 func TestActionIsGroundAction(t *testing.T) {
-	groundActions := []Action{ActPeeOnGround, ActPooOnGround, ActSleepOnGround, ActWait}
-	nonGroundActions := []Action{ActProgress, ActFood, ActDrink, ActPee, ActPoo, ActBench}
-
-	for _, a := range groundActions {
-		if !a.IsGroundAction() {
-			t.Errorf("%s should be ground action", a.String())
-		}
+	// Only ActWait is a ground action now
+	if !ActWait.IsGroundAction() {
+		t.Error("wait should be ground action")
 	}
 
+	nonGroundActions := []Action{ActFood, ActDrink, ActPee, ActPoo, ActBench, ActEnterAirport, ActCheckin}
 	for _, a := range nonGroundActions {
 		if a.IsGroundAction() {
 			t.Errorf("%s should not be ground action", a.String())
@@ -66,15 +65,24 @@ func TestActionIsGroundAction(t *testing.T) {
 }
 
 func TestActionRequiresPOI(t *testing.T) {
-	poiActions := []Action{ActFood, ActDrink, ActPee, ActPoo, ActBench, ActSocial, ActCalm}
-	nonPOIActions := []Action{ActProgress, ActPeeOnGround, ActPooOnGround, ActSleepOnGround, ActWait}
-
+	// All choice actions require POIs
+	poiActions := []Action{ActFood_0, ActDrink_0, ActPee_0, ActPoo_0, ActBench_0, ActSocial_0, ActCalm_0, ActSmoke_0}
 	for _, a := range poiActions {
 		if !a.RequiresPOI() {
 			t.Errorf("%s should require POI", a.String())
 		}
 	}
 
+	// Indexed variants also require POIs
+	if !ActFood_1.RequiresPOI() {
+		t.Error("ActFood_1 should require POI")
+	}
+	if !ActFood_2.RequiresPOI() {
+		t.Error("ActFood_2 should require POI")
+	}
+
+	// Fixed actions don't require POIs (except stage actions)
+	nonPOIActions := []Action{ActWait, ActTalkToPassenger}
 	for _, a := range nonPOIActions {
 		if a.RequiresPOI() {
 			t.Errorf("%s should not require POI", a.String())
@@ -83,7 +91,7 @@ func TestActionRequiresPOI(t *testing.T) {
 }
 
 func TestActionServiceTime(t *testing.T) {
-	// Just verify some actions have expected times
+	// Verify some actions have expected times
 	if ActFood.ServiceTimeSec() != 180 {
 		t.Errorf("food should take 180s, got %v", ActFood.ServiceTimeSec())
 	}
@@ -93,17 +101,9 @@ func TestActionServiceTime(t *testing.T) {
 	if ActPoo.ServiceTimeSec() != 120 {
 		t.Errorf("poo should take 120s, got %v", ActPoo.ServiceTimeSec())
 	}
-}
-
-func TestActionPanicPenalty(t *testing.T) {
-	if ActPeeOnGround.PanicPenalty() <= 0 {
-		t.Error("pee on ground should have panic penalty")
-	}
-	if ActPooOnGround.PanicPenalty() <= 0 {
-		t.Error("poo on ground should have panic penalty")
-	}
-	if ActFood.PanicPenalty() != 0 {
-		t.Error("food should have no panic penalty")
+	// Indexed variants should have same service time
+	if ActFood_1.ServiceTimeSec() != ActFood_0.ServiceTimeSec() {
+		t.Error("ActFood_1 should have same service time as ActFood_0")
 	}
 }
 
@@ -173,19 +173,19 @@ func TestLegalActions_Done(t *testing.T) {
 }
 
 func TestLegalActions_EarlyPhase(t *testing.T) {
-	a := &Agent{Zone: airport.ZoneLandside}
+	a := &Agent{Zone: airport.ZoneLandside, Stage: StageToCheckin}
 	checker := &LegalActionsChecker{Phase: PhaseCheckin}
 
 	legal := LegalActions(a, checker)
 
-	if !legal[ActProgress] {
-		t.Error("progress should be legal")
+	if !legal[ActCheckin] {
+		t.Error("checkin should be legal when at checkin stage in landside")
 	}
 	if !legal[ActWait] {
 		t.Error("wait should be legal")
 	}
-	if legal[ActFood] {
-		t.Error("food should not be legal in early phase")
+	if legal[ActFood_0] {
+		t.Error("food_0 should not be legal in early phase")
 	}
 }
 
@@ -193,7 +193,7 @@ func TestLegalActions_FullPhase(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 
-	a := &Agent{Zone: airport.ZoneLandside}
+	a := &Agent{Zone: airport.ZoneLandside, Stage: StageToCheckin}
 	checker := &LegalActionsChecker{
 		Airport: ap,
 		Phase:   PhaseFull,
@@ -201,47 +201,14 @@ func TestLegalActions_FullPhase(t *testing.T) {
 
 	legal := LegalActions(a, checker)
 
-	if !legal[ActProgress] {
-		t.Error("progress should be legal")
+	if !legal[ActCheckin] {
+		t.Error("checkin should be legal when at checkin stage in landside")
 	}
-	if !legal[ActFood] {
-		t.Error("food should be legal in full phase with food nodes")
+	if !legal[ActFood_0] {
+		t.Error("food_0 should be legal in full phase with food nodes")
 	}
-	if !legal[ActPee] {
-		t.Error("pee should be legal with wc nodes")
-	}
-}
-
-func TestLegalActions_GroundActions(t *testing.T) {
-	cfg := airport.DefaultGenerateCfg()
-	ap := airport.Generate(cfg)
-
-	// Agent with low needs
-	a := &Agent{
-		Zone:  airport.ZoneLandside,
-		Needs: Needs{Pee: 0.5, Poo: 0.5, Tired: 0.5},
-	}
-	checker := &LegalActionsChecker{Airport: ap, Phase: PhaseFull}
-
-	legal := LegalActions(a, checker)
-	if legal[ActPeeOnGround] {
-		t.Error("pee on ground should not be legal with low need")
-	}
-
-	// Agent with high needs
-	a.Needs.Pee = 0.9
-	a.Needs.Poo = 0.9
-	a.Needs.Tired = 0.9
-
-	legal = LegalActions(a, checker)
-	if !legal[ActPeeOnGround] {
-		t.Error("pee on ground should be legal with high need")
-	}
-	if !legal[ActPooOnGround] {
-		t.Error("poo on ground should be legal with high need")
-	}
-	if !legal[ActSleepOnGround] {
-		t.Error("sleep on ground should be legal with high tired")
+	if !legal[ActPee_0] {
+		t.Error("pee_0 should be legal with wc nodes")
 	}
 }
 
@@ -325,8 +292,8 @@ func TestWorkTypeString(t *testing.T) {
 }
 
 func TestActionCount(t *testing.T) {
-	if ActionCount != 14 {
-		t.Errorf("expected 14 actions, got %d", ActionCount)
+	if ActionCount != 30 {
+		t.Errorf("expected 30 actions, got %d", ActionCount)
 	}
 }
 
@@ -336,3 +303,265 @@ func TestNeedsCount(t *testing.T) {
 	}
 }
 
+func TestAction_IsStageAction(t *testing.T) {
+	stageActions := []Action{ActEnterAirport, ActCheckin, ActSecurityEntry, ActBoard}
+	for _, a := range stageActions {
+		if !a.IsStageAction() {
+			t.Errorf("%s should be a stage action", a.String())
+		}
+	}
+
+	nonStageActions := []Action{ActFood_0, ActDrink_0, ActPee_0, ActPoo_0, ActBench_0, ActSocial_0, ActWait}
+	for _, a := range nonStageActions {
+		if a.IsStageAction() {
+			t.Errorf("%s should not be a stage action", a.String())
+		}
+	}
+}
+
+func TestAction_TargetNodeType_StageActions(t *testing.T) {
+	tests := []struct {
+		act  Action
+		want airport.NodeType
+	}{
+		{ActEnterAirport, airport.NodeEntrance},
+		{ActCheckin, airport.NodeCheckin},
+		{ActSecurityEntry, airport.NodeSecurityEntry},
+		{ActBoard, airport.NodeGate},
+	}
+
+	for _, tt := range tests {
+		if got := tt.act.TargetNodeType(); got != tt.want {
+			t.Errorf("%s.TargetNodeType() = %s, want %s", tt.act.String(), got.String(), tt.want.String())
+		}
+	}
+}
+
+func TestAction_TargetNodeType_ChoiceActions(t *testing.T) {
+	tests := []struct {
+		act  Action
+		want airport.NodeType
+	}{
+		{ActFood_0, airport.NodeFood},
+		{ActFood_1, airport.NodeFood},
+		{ActFood_2, airport.NodeFood},
+		{ActDrink_0, airport.NodeDrink},
+		{ActPee_0, airport.NodeWC},
+		{ActPoo_0, airport.NodeWC},
+		{ActBench_0, airport.NodeBench},
+		{ActSocial_0, airport.NodeSocialSpot},
+		{ActCalm_0, airport.NodeCalmSpot},
+		{ActSmoke_0, airport.NodeSmokingArea},
+	}
+
+	for _, tt := range tests {
+		if got := tt.act.TargetNodeType(); got != tt.want {
+			t.Errorf("%s.TargetNodeType() = %s, want %s", tt.act.String(), got.String(), tt.want.String())
+		}
+	}
+}
+
+func TestLegalActions_StageActions(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+
+	// Outside zone, ToEntrance stage - only ActEnterAirport legal
+	a := &Agent{Zone: airport.ZoneOutside, Stage: StageToEntrance}
+	checker := &LegalActionsChecker{Airport: ap, Phase: PhaseFull}
+	legal := LegalActions(a, checker)
+
+	if !legal[ActEnterAirport] {
+		t.Error("ActEnterAirport should be legal in outside zone at ToEntrance stage")
+	}
+	if legal[ActCheckin] {
+		t.Error("ActCheckin should not be legal in outside zone")
+	}
+
+	// Landside zone, ToCheckin stage - ActCheckin legal, ActEnterAirport not
+	a.Zone = airport.ZoneLandside
+	a.Stage = StageToCheckin
+	legal = LegalActions(a, checker)
+
+	if !legal[ActCheckin] {
+		t.Error("ActCheckin should be legal in landside at ToCheckin stage")
+	}
+	if legal[ActEnterAirport] {
+		t.Error("ActEnterAirport should not be legal in landside")
+	}
+
+	// Airside zone, ToGate stage, boarding open - ActBoard legal
+	a.Zone = airport.ZoneAirside
+	a.Stage = StageToGate
+	checker.IsBoardingOpen = true
+	legal = LegalActions(a, checker)
+
+	if !legal[ActBoard] {
+		t.Error("ActBoard should be legal in airside at ToGate stage when boarding open")
+	}
+
+	// Critical need blocks boarding
+	a.Needs.Hunger = 1.0
+	legal = LegalActions(a, checker)
+	if legal[ActBoard] {
+		t.Error("ActBoard should not be legal with critical need")
+	}
+}
+
+func TestAction_IsChoiceAction(t *testing.T) {
+	choiceActions := []Action{
+		ActFood_0, ActFood_1, ActFood_2,
+		ActDrink_0, ActDrink_1, ActDrink_2,
+		ActPee_0, ActSmoke_2,
+	}
+	for _, a := range choiceActions {
+		if !a.IsChoiceAction() {
+			t.Errorf("%s should be a choice action", a.String())
+		}
+	}
+
+	fixedActions := []Action{ActWait, ActTalkToPassenger, ActEnterAirport, ActCheckin, ActSecurityEntry, ActBoard}
+	for _, a := range fixedActions {
+		if a.IsChoiceAction() {
+			t.Errorf("%s should not be a choice action", a.String())
+		}
+	}
+}
+
+func TestAction_BaseAction(t *testing.T) {
+	tests := []struct {
+		act  Action
+		want Action
+	}{
+		{ActFood_0, ActFood_0},
+		{ActFood_1, ActFood_0},
+		{ActFood_2, ActFood_0},
+		{ActDrink_0, ActDrink_0},
+		{ActDrink_1, ActDrink_0},
+		{ActDrink_2, ActDrink_0},
+		{ActSmoke_2, ActSmoke_0},
+		// Fixed actions return themselves
+		{ActWait, ActWait},
+		{ActEnterAirport, ActEnterAirport},
+	}
+
+	for _, tt := range tests {
+		if got := tt.act.BaseAction(); got != tt.want {
+			t.Errorf("%s.BaseAction() = %s, want %s", tt.act.String(), got.String(), tt.want.String())
+		}
+	}
+}
+
+func TestAction_CandidateIndex(t *testing.T) {
+	tests := []struct {
+		act  Action
+		want int
+	}{
+		{ActFood_0, 0},
+		{ActFood_1, 1},
+		{ActFood_2, 2},
+		{ActDrink_0, 0},
+		{ActDrink_1, 1},
+		{ActDrink_2, 2},
+		// Fixed actions return 0
+		{ActWait, 0},
+		{ActEnterAirport, 0},
+	}
+
+	for _, tt := range tests {
+		if got := tt.act.CandidateIndex(); got != tt.want {
+			t.Errorf("%s.CandidateIndex() = %d, want %d", tt.act.String(), got, tt.want)
+		}
+	}
+}
+
+func TestLegalActions_CandidateMasking(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.FoodZone0 = 2 // Only 2 food nodes in landside
+	ap := airport.Generate(cfg)
+
+	a := &Agent{Zone: airport.ZoneLandside, Stage: StageToCheckin}
+
+	// CandidateCount returns the actual count
+	checker := &LegalActionsChecker{
+		Airport: ap,
+		Phase:   PhaseFull,
+		CandidateCount: func(nodeType airport.NodeType) int {
+			if nodeType == airport.NodeFood {
+				return 2 // Only 2 food candidates
+			}
+			return 3 // Others have 3
+		},
+	}
+
+	legal := LegalActions(a, checker)
+
+	// Food_0 and Food_1 should be legal, Food_2 should not
+	if !legal[ActFood_0] {
+		t.Error("ActFood_0 should be legal with 2 candidates")
+	}
+	if !legal[ActFood_1] {
+		t.Error("ActFood_1 should be legal with 2 candidates")
+	}
+	if legal[ActFood_2] {
+		t.Error("ActFood_2 should NOT be legal with only 2 candidates")
+	}
+}
+
+func TestNeedsUrgencyFields(t *testing.T) {
+	n := Needs{
+		Pee:          0.9,
+		PeeUrgency:   0.5,
+		Poo:          0.8,
+		PooUrgency:   0.3,
+		Tired:        0.7,
+		TiredUrgency: 0.1,
+	}
+
+	if n.PeeUrgency != 0.5 {
+		t.Errorf("PeeUrgency should be 0.5, got %v", n.PeeUrgency)
+	}
+	if n.PooUrgency != 0.3 {
+		t.Errorf("PooUrgency should be 0.3, got %v", n.PooUrgency)
+	}
+	if n.TiredUrgency != 0.1 {
+		t.Errorf("TiredUrgency should be 0.1, got %v", n.TiredUrgency)
+	}
+}
+
+func TestProfileControlTraits(t *testing.T) {
+	p := Profile{
+		BladderControl: 0.8,
+		BowelControl:   0.7,
+		FatigueControl: 0.6,
+	}
+
+	if p.BladderControl != 0.8 {
+		t.Errorf("BladderControl should be 0.8, got %v", p.BladderControl)
+	}
+	if p.BowelControl != 0.7 {
+		t.Errorf("BowelControl should be 0.7, got %v", p.BowelControl)
+	}
+	if p.FatigueControl != 0.6 {
+		t.Errorf("FatigueControl should be 0.6, got %v", p.FatigueControl)
+	}
+}
+
+func TestTimelineEntry_IsIncident(t *testing.T) {
+	entry := TimelineEntry{
+		Action:     ActWait,
+		IsIncident: true,
+	}
+
+	if !entry.IsIncident {
+		t.Error("IsIncident should be true")
+	}
+
+	normalEntry := TimelineEntry{
+		Action:     ActFood_0,
+		IsIncident: false,
+	}
+
+	if normalEntry.IsIncident {
+		t.Error("IsIncident should be false for normal actions")
+	}
+}

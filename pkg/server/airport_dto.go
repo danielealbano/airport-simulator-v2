@@ -43,20 +43,22 @@ var StageStrings = []string{
 
 // ActionStrings maps action int to string.
 var ActionStrings = []string{
-	"progress",
-	"food",
-	"drink",
-	"pee",
-	"poo",
-	"pee_on_ground",
-	"poo_on_ground",
-	"bench",
-	"social",
-	"calm",
-	"smoke",
-	"sleep_on_ground",
-	"talk_to_passenger",
+	// Choice actions (8 types × 3 variants = 24)
+	"food_0", "food_1", "food_2",
+	"drink_0", "drink_1", "drink_2",
+	"pee_0", "pee_1", "pee_2",
+	"poo_0", "poo_1", "poo_2",
+	"bench_0", "bench_1", "bench_2",
+	"social_0", "social_1", "social_2",
+	"calm_0", "calm_1", "calm_2",
+	"smoke_0", "smoke_1", "smoke_2",
+	// Fixed actions (6)
 	"wait",
+	"talk_to_passenger",
+	"enter_airport",
+	"checkin",
+	"security_entry",
+	"board",
 }
 
 // GetNodeTypeString safely gets the node type string.

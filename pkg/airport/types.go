@@ -63,6 +63,30 @@ func (t NodeType) String() string {
 	}
 }
 
+// HasQueue returns true if this node type has a service queue.
+func (t NodeType) HasQueue() bool {
+	switch t {
+	case NodeCheckin, NodeSecurityEntry, NodeGate,
+		NodeFood, NodeDrink, NodeWC, NodeBench,
+		NodeSocialSpot, NodeCalmSpot, NodeSmokingArea:
+		return true
+	default:
+		return false
+	}
+}
+
+// HasCapacityLimit returns true if this node type has a queue capacity limit.
+// Mandatory checkpoints (Checkin, Security, Gate) have no limit.
+func (t NodeType) HasCapacityLimit() bool {
+	switch t {
+	case NodeFood, NodeDrink, NodeWC, NodeBench,
+		NodeSocialSpot, NodeCalmSpot, NodeSmokingArea:
+		return true
+	default:
+		return false
+	}
+}
+
 // Zone represents the airport zone.
 type Zone int
 
@@ -86,9 +110,6 @@ func (z Zone) String() string {
 	}
 }
 
-// CuisineCount is the number of cuisine types (matches agent.CuisineCount).
-const CuisineCount = 5
-
 // Node represents a location in the airport graph.
 type Node struct {
 	ID   int
@@ -100,9 +121,6 @@ type Node struct {
 	BaseServiceSec float32
 	// Capacity is the max queue length for POIs (0 = no limit, used for mandatory checkpoints)
 	Capacity int
-
-	// Food node specific: cuisine type (0-4), -1 for non-food nodes
-	Cuisine int8
 }
 
 // Edge represents a connection between two nodes.

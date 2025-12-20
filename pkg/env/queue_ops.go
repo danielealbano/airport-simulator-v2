@@ -13,9 +13,8 @@ func (e *Env) CanAbandonQueue(a *agent.Agent) bool {
 	if !a.IsInQueue() {
 		return false
 	}
-	node := e.Airport.Nodes[a.InQueueNode]
-	// Security queue cannot be abandoned
-	if node.Type == airport.NodeSecurityEntry {
+	// Security queue cannot be abandoned - check by action type
+	if a.Task.Action == agent.ActSecurityEntry {
 		return false
 	}
 	// Cannot abandon once at front (being served)

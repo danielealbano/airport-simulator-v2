@@ -47,6 +47,10 @@ type NeedsDTO struct {
 	Social float32 `json:"social"`
 	Panic  float32 `json:"panic"`
 	Smoke  float32 `json:"smoke"`
+	// Urgency (incident timer)
+	PeeUrgency   float32 `json:"peeUrgency"`
+	PooUrgency   float32 `json:"pooUrgency"`
+	TiredUrgency float32 `json:"tiredUrgency"`
 }
 
 // WalkStateDTO represents agent walking state.
@@ -84,6 +88,7 @@ type TimelineEntryDTO struct {
 	NeedsAfter   NeedsDTO `json:"needsAfter"`
 	ScoreAfter   float32  `json:"scoreAfter"`
 	StageAfter   string   `json:"stageAfter"`
+	IsIncident   bool     `json:"isIncident"` // true = system-forced incident
 }
 
 // AgentDTO represents an agent for JSON serialization.

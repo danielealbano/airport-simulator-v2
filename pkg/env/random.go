@@ -35,17 +35,16 @@ func randomNeeds(r *rand.Rand, smokerLevel float32) agent.Needs {
 }
 
 func randomProfile(r *rand.Rand) agent.Profile {
-	p := agent.Profile{
-		Introvert:   r.Float32(),
-		StressProne: r.Float32(),
-		Patience:    r.Float32(),
-		WorkType:    agent.WorkType(r.Intn(3)),
-		SmokerLevel: randomSmokerLevel(r),
+	return agent.Profile{
+		Introvert:      r.Float32(),
+		StressProne:    r.Float32(),
+		Patience:       r.Float32(),
+		WorkType:       agent.WorkType(r.Intn(3)),
+		SmokerLevel:    randomSmokerLevel(r),
+		BladderControl: 0.3 + r.Float32()*0.7, // 0.3-1.0: most people have decent control
+		BowelControl:   0.3 + r.Float32()*0.7,
+		FatigueControl: 0.3 + r.Float32()*0.7,
 	}
-	for i := 0; i < int(agent.CuisineCount); i++ {
-		p.FoodPrefs[i] = r.Float32()
-	}
-	return p
 }
 
 // randomSmokerLevel assigns smoker level: ~70% non, ~15% light, ~10% medium, ~5% heavy

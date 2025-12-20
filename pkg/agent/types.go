@@ -44,6 +44,11 @@ type Needs struct {
 	Social float32
 	Panic  float32
 	Smoke  float32 // Urge to smoke (only grows for smokers)
+
+	// Urgency (0-1): accident triggers at 1.0
+	PeeUrgency   float32
+	PooUrgency   float32
+	TiredUrgency float32
 }
 
 // NeedsCount is the number of needs tracked.
@@ -129,23 +134,8 @@ func (w WorkType) String() string {
 	}
 }
 
-// CuisineType represents food preferences.
-type CuisineType int
-
-const (
-	CuisineItalian CuisineType = iota
-	CuisineChinese
-	CuisineJapanese
-	CuisineAmerican
-	CuisineMexican
-	CuisineCount // Sentinel for count
-)
-
 // Profile represents agent personality and preferences.
 type Profile struct {
-	// Food preferences: 0-1 score for each cuisine
-	FoodPrefs [CuisineCount]float32
-
 	// Personality traits (0-1)
 	Introvert   float32 // Higher = prefers alone time, lower social need growth
 	StressProne float32 // Higher = faster panic growth
@@ -156,6 +146,11 @@ type Profile struct {
 
 	// Travel context
 	WorkType WorkType
+
+	// Control traits (0-1, higher = better control)
+	BladderControl float32
+	BowelControl   float32
+	FatigueControl float32
 }
 
 // WalkState represents the agent's current walking state.
@@ -195,6 +190,7 @@ type TimelineEntry struct {
 	NeedsAfter   Needs   // Needs state after the action completed
 	ScoreAfter   float32 // Agent score after the action completed
 	StageAfter   Stage   // Agent stage after the action completed
+	IsIncident   bool    // true = system-forced incident, false = agent choice
 }
 
 // Agent represents a passenger in the airport.

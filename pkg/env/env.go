@@ -230,6 +230,95 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
 			a.Needs.Panic = util.Clamp01(a.Needs.Panic + totalPanic)
 		}
 	}
+
+	// Update urgency for needs above threshold
+	e.updateUrgency(a, dt, cfg)
+}
+
+// IncidentType represents the type of involuntary incident.
+type IncidentType int
+
+const (
+	IncidentPee IncidentType = iota
+	IncidentPoo
+	IncidentCollapse
+)
+
+// updateUrgency checks and updates urgency levels, triggering incidents when needed.
+func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg) {
+	// Pee urgency
+	if a.Needs.Pee > cfg.UrgencyThreshold {
+		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.BladderControl)
+		a.Needs.PeeUrgency = util.Clamp01(a.Needs.PeeUrgency + dt*rate)
+		if a.Needs.PeeUrgency >= 1.0 {
+			e.triggerIncident(a, IncidentPee, cfg)
+		}
+	} else {
+		a.Needs.PeeUrgency = 0
+	}
+
+	// Poo urgency
+	if a.Needs.Poo > cfg.UrgencyThreshold {
+		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.BowelControl)
+		a.Needs.PooUrgency = util.Clamp01(a.Needs.PooUrgency + dt*rate)
+		if a.Needs.PooUrgency >= 1.0 {
+			e.triggerIncident(a, IncidentPoo, cfg)
+		}
+	} else {
+		a.Needs.PooUrgency = 0
+	}
+
+	// Tired urgency (collapse)
+	if a.Needs.Tired > cfg.UrgencyThreshold {
+		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.FatigueControl)
+		a.Needs.TiredUrgency = util.Clamp01(a.Needs.TiredUrgency + dt*rate)
+		if a.Needs.TiredUrgency >= 1.0 {
+			e.triggerIncident(a, IncidentCollapse, cfg)
+		}
+	} else {
+		a.Needs.TiredUrgency = 0
+	}
+}
+
+// triggerIncident handles an involuntary incident (pee/poo accident or collapse).
+func (e *Env) triggerIncident(a *agent.Agent, incidentType IncidentType, cfg config.NeedsCfg) {
+	var panicIncrease float32
+	var needSatisfied float32 = 0.9 // Incidents satisfy most of the need
+
+	switch incidentType {
+	case IncidentPee:
+		a.Needs.Pee = util.Clamp01(a.Needs.Pee - needSatisfied)
+		a.Needs.PeeUrgency = 0
+		panicIncrease = cfg.PeeIncidentPanic
+	case IncidentPoo:
+		a.Needs.Poo = util.Clamp01(a.Needs.Poo - needSatisfied)
+		a.Needs.PooUrgency = 0
+		panicIncrease = cfg.PooIncidentPanic
+	case IncidentCollapse:
+		a.Needs.Tired = util.Clamp01(a.Needs.Tired - needSatisfied*0.5) // Less effective rest
+		a.Needs.TiredUrgency = 0
+		panicIncrease = cfg.TiredIncidentPanic
+	}
+
+	a.Needs.Panic = util.Clamp01(a.Needs.Panic + panicIncrease)
+
+	// Record in timeline with IsIncident=true
+	a.Timeline = append(a.Timeline, agent.TimelineEntry{
+		Action:      incidentTypeToAction(incidentType),
+		StartSec:    e.NowSec,
+		DurationSec: 0, // Instantaneous
+		TargetNode:  a.PosNode,
+		NeedsAfter:  a.Needs,
+		ScoreAfter:  a.Score,
+		StageAfter:  a.Stage,
+		IsIncident:  true,
+	})
+}
+
+// incidentTypeToAction maps incident types to pseudo-actions for timeline recording.
+func incidentTypeToAction(incidentType IncidentType) agent.Action {
+	// Return ActWait as placeholder - the IsIncident flag distinguishes these
+	return agent.ActWait
 }
 
 // HasNearbyAgents checks if there are other agents near the given agent.

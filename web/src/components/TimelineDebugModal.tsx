@@ -18,8 +18,9 @@ function formatTimelineDebug(agent: AgentDTO): string {
     agent.timeline.forEach((e, i) => {
       const endSec = e.startSec + e.durationSec;
       const queuePart = e.queueWaitSec > 0 ? ` [queue:${e.queueWaitSec.toFixed(1)}s service:${(e.durationSec - e.queueWaitSec).toFixed(1)}s]` : '';
-      // For PROGRESS actions, show the resulting stage to indicate what checkpoint was passed
-      const stagePart = e.action === 'progress' ? ` → ${e.stageAfter}` : '';
+      // For stage progression actions, show the resulting stage to indicate what checkpoint was passed
+      const isStageAction = ['enter_airport', 'checkin', 'security_entry', 'board'].includes(e.action);
+      const stagePart = isStageAction ? ` → ${e.stageAfter}` : '';
       lines.push(`${String(i+1).padStart(3)}. ${e.startSec.toFixed(1)}s-${endSec.toFixed(1)}s (${e.durationSec.toFixed(1)}s) ${e.action.toUpperCase()}${stagePart} node:${e.targetNode}${queuePart} score:${e.scoreAfter.toFixed(2)}`);
       const n = e.needsAfter;
       lines.push(`     → needs: h=${(n.hunger*100).toFixed(0)}% t=${(n.thirst*100).toFixed(0)}% pe=${(n.pee*100).toFixed(0)}% po=${(n.poo*100).toFixed(0)}% ti=${(n.tired*100).toFixed(0)}% so=${(n.social*100).toFixed(0)}% pa=${(n.panic*100).toFixed(0)}% sm=${(n.smoke*100).toFixed(0)}%`);
