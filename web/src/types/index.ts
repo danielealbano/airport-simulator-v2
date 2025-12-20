@@ -76,8 +76,11 @@ export interface TimelineEntryDTO {
   action: string;
   startSec: number;
   durationSec: number;
+  queueWaitSec: number;
   targetNode: number;
   needsAfter: NeedsDTO;
+  scoreAfter: number;
+  stageAfter: string;
 }
 
 // Agent data

@@ -1,30 +1,55 @@
 import { useState } from 'react';
-import type { TimelineEntryDTO, NeedsDTO } from '../types';
+import type { TimelineEntryDTO } from '../types';
 
 interface AgentTimelineProps {
   timeline: TimelineEntryDTO[];
   nowSec?: number;
+  maxTimeSec?: number; // Fixed right anchor for stable timeline
 }
 
 const ACTION_INFO: Record<string, { icon: string; color: string; label: string }> = {
-  progress: { icon: '🚶', color: '#3b82f6', label: 'Walking' },
-  food: { icon: '🍔', color: '#ef4444', label: 'Eating' },
-  drink: { icon: '🥤', color: '#3b82f6', label: 'Drinking' },
-  pee: { icon: '🚽', color: '#a855f7', label: 'Bathroom' },
-  poo: { icon: '💩', color: '#78716c', label: 'Bathroom' },
-  pee_on_ground: { icon: '😳', color: '#ef4444', label: 'Pee (ground)' },
-  poo_on_ground: { icon: '😱', color: '#ef4444', label: 'Poo (ground)' },
-  bench: { icon: '💺', color: '#78716c', label: 'Resting' },
-  social: { icon: '💬', color: '#ec4899', label: 'Socializing' },
-  calm: { icon: '🧘', color: '#14b8a6', label: 'Calming' },
-  sleep_on_ground: { icon: '😴', color: '#6b7280', label: 'Sleeping' },
-  talk_to_passenger: { icon: '🗣️', color: '#ec4899', label: 'Chatting' },
-  wait: { icon: '⏳', color: '#6b7280', label: 'Waiting' },
-  smoke: { icon: '🚬', color: '#9ca3af', label: 'Smoking' },
+  // Consumption (warm spectrum)
+  food: { icon: '🍔', color: '#ea580c', label: 'Eating' },           // Orange-600 - warm food
+  drink: { icon: '🥤', color: '#0891b2', label: 'Drinking' },        // Cyan-600 - water
+  // Bathroom (distinct hues)
+  pee: { icon: '🚽', color: '#c026d3', label: 'Bathroom' },          // Fuchsia-600 - bathroom
+  poo: { icon: '💩', color: '#78350f', label: 'Bathroom' },          // Amber-900 - brown
+  pee_on_ground: { icon: '😳', color: '#facc15', label: 'Pee (ground)' },  // Yellow-400 - warning
+  poo_on_ground: { icon: '😱', color: '#dc2626', label: 'Poo (ground)' },  // Red-600 - danger
+  // Rest/Recovery (purple-blue spectrum)
+  bench: { icon: '💺', color: '#7c3aed', label: 'Resting' },         // Violet-600 - restful
+  sleep_on_ground: { icon: '😴', color: '#1e3a8a', label: 'Sleeping' }, // Blue-900 - night
+  calm: { icon: '🧘', color: '#0f766e', label: 'Calming' },          // Teal-700 - deep calm
+  wait: { icon: '⏳', color: '#9ca3af', label: 'Waiting' },          // Gray-400 - neutral
+  // Social (pink spectrum)
+  social: { icon: '💬', color: '#db2777', label: 'Socializing' },    // Pink-600 - social
+  talk_to_passenger: { icon: '🗣️', color: '#f472b6', label: 'Chatting' }, // Pink-400 - lighter chat
+  // Vices
+  smoke: { icon: '🚬', color: '#a16207', label: 'Smoking' },         // Yellow-700 - tobacco brown
 };
 
-function getActionInfo(action: string): { icon: string; color: string; label: string } {
-  return ACTION_INFO[action] || { icon: '❓', color: '#6b7280', label: action };
+// Get checkpoint-specific info for progress actions based on resulting stage
+function getProgressInfoByStage(stage?: string): { icon: string; color: string; label: string } {
+  switch (stage) {
+    case 'to_checkin':
+      return { icon: '🚪', color: '#22c55e', label: 'Entered' };          // Completed entrance
+    case 'to_security':
+      return { icon: '🎫', color: '#a3e635', label: 'Checked-in' };       // Completed checkin
+    case 'to_gate':
+      return { icon: '🔐', color: '#f59e0b', label: 'Through Security' }; // Completed security
+    case 'done':
+      return { icon: '🛫', color: '#6366f1', label: 'Boarded' };          // Completed gate/boarding
+    default:
+      return { icon: '🚶', color: '#3b82f6', label: 'Moving' };           // Walking/no stage change
+  }
+}
+
+// Get display info for a timeline entry
+function getEntryDisplayInfo(entry: TimelineEntryDTO): { icon: string; color: string; label: string } {
+  if (entry.action === 'progress') {
+    return getProgressInfoByStage(entry.stageAfter);
+  }
+  return ACTION_INFO[entry.action] || { icon: '❓', color: '#9ca3af', label: entry.action };
 }
 
 function formatDuration(seconds: number): string {
@@ -64,23 +89,23 @@ function NeedMiniBar({ value, color }: NeedMiniBarProps) {
 }
 
 interface NeedsTooltipProps {
-  needs: NeedsDTO;
-  action: string;
-  duration: number;
+  entry: TimelineEntryDTO;
 }
 
-function NeedsTooltip({ needs, action, duration }: NeedsTooltipProps) {
-  const info = getActionInfo(action);
+function NeedsTooltip({ entry }: NeedsTooltipProps) {
+  const info = getEntryDisplayInfo(entry);
+  const { needsAfter: needs, durationSec: duration, queueWaitSec: queueWait, scoreAfter: score } = entry;
+  const serviceTime = duration - queueWait;
   
   const needsList = [
-    { key: 'hunger', icon: '🍔', label: 'Hunger', value: needs.hunger, color: '#ef4444' },
-    { key: 'thirst', icon: '💧', label: 'Thirst', value: needs.thirst, color: '#3b82f6' },
-    { key: 'pee', icon: '🚽', label: 'Pee', value: needs.pee, color: '#a855f7' },
-    { key: 'poo', icon: '💩', label: 'Poo', value: needs.poo, color: '#78716c' },
-    { key: 'tired', icon: '😴', label: 'Tired', value: needs.tired, color: '#6b7280' },
-    { key: 'social', icon: '💬', label: 'Social', value: needs.social, color: '#ec4899' },
-    { key: 'panic', icon: '😰', label: 'Panic', value: needs.panic, color: '#ef4444' },
-    { key: 'smoke', icon: '🚬', label: 'Smoke', value: needs.smoke, color: '#9ca3af' },
+    { key: 'hunger', icon: '🍔', label: 'Hunger', value: needs.hunger, color: '#ea580c' },   // Orange-600
+    { key: 'thirst', icon: '💧', label: 'Thirst', value: needs.thirst, color: '#0891b2' },   // Cyan-600
+    { key: 'pee', icon: '🚽', label: 'Pee', value: needs.pee, color: '#c026d3' },            // Fuchsia-600
+    { key: 'poo', icon: '💩', label: 'Poo', value: needs.poo, color: '#78350f' },            // Amber-900
+    { key: 'tired', icon: '😴', label: 'Tired', value: needs.tired, color: '#1e3a8a' },      // Blue-900
+    { key: 'social', icon: '💬', label: 'Social', value: needs.social, color: '#db2777' },   // Pink-600
+    { key: 'panic', icon: '😰', label: 'Panic', value: needs.panic, color: '#dc2626' },      // Red-600
+    { key: 'smoke', icon: '🚬', label: 'Smoke', value: needs.smoke, color: '#a16207' },      // Yellow-700
   ];
 
   return (
@@ -93,6 +118,36 @@ function NeedsTooltip({ needs, action, duration }: NeedsTooltipProps) {
           {formatDuration(duration)}
         </span>
       </div>
+      
+      {/* Stage for progress actions */}
+      {entry.action === 'progress' && entry.stageAfter && (
+        <div className="flex items-center justify-between mb-2 text-[10px]">
+          <span className="text-[var(--text-secondary)]">Stage:</span>
+          <span className="font-mono text-blue-400 capitalize">
+            {entry.stageAfter.replace(/_/g, ' ')}
+          </span>
+        </div>
+      )}
+      
+      {/* Score */}
+      <div className="flex items-center justify-between mb-2 text-[10px]">
+        <span className="text-[var(--text-secondary)]">Score:</span>
+        <span className={`font-mono font-bold ${score >= 0 ? 'text-green-400' : 'text-red-400'}`}>
+          {score >= 0 ? '+' : ''}{score.toFixed(1)}
+        </span>
+      </div>
+      
+      {/* Time breakdown */}
+      {queueWait > 0 && (
+        <div className="flex items-center gap-2 mb-2 text-[10px]">
+          <span className="text-[var(--text-secondary)]">
+            Queue: <span className="font-mono text-yellow-400">{formatDuration(queueWait)}</span>
+          </span>
+          <span className="text-[var(--text-secondary)]">
+            Service: <span className="font-mono">{formatDuration(serviceTime)}</span>
+          </span>
+        </div>
+      )}
       
       {/* Needs grid */}
       <div className="space-y-1">
@@ -112,7 +167,7 @@ function NeedsTooltip({ needs, action, duration }: NeedsTooltipProps) {
   );
 }
 
-export function AgentTimeline({ timeline, nowSec }: AgentTimelineProps) {
+export function AgentTimeline({ timeline, nowSec, maxTimeSec }: AgentTimelineProps) {
   const [hoveredEntry, setHoveredEntry] = useState<{ entry: TimelineEntryDTO; x: number } | null>(null);
 
   if (!timeline || timeline.length === 0) {
@@ -123,54 +178,87 @@ export function AgentTimeline({ timeline, nowSec }: AgentTimelineProps) {
     );
   }
 
-  // Calculate total time range for visualization
-  const minStart = Math.min(...timeline.map((e) => e.startSec));
-  const maxEnd = Math.max(...timeline.map((e) => e.startSec + e.durationSec));
+  // Fixed scale: start from first action, end at maxTimeSec (fixed anchors)
+  const minStart = timeline[0].startSec; // First action start (fixed left anchor)
+  const lastActionEnd = Math.max(...timeline.map((e) => e.startSec + e.durationSec));
+  // Use maxTimeSec as the fixed right anchor if provided, otherwise fall back to last action end
+  const maxEnd = maxTimeSec !== undefined ? maxTimeSec : lastActionEnd;
   const totalRange = maxEnd - minStart || 1;
 
+  // Create diagonal stripe pattern for queue time
+  const stripePattern = (color: string) => 
+    `repeating-linear-gradient(45deg, ${color}, ${color} 2px, transparent 2px, transparent 6px)`;
+
   return (
-    <div className="space-y-1">
+    <div className="space-y-1" style={{ overflow: 'visible' }}>
       {/* Timeline bar visualization */}
-      <div className="relative h-5 bg-[var(--bg-tertiary)] rounded-md overflow-visible">
+      <div className="relative h-5 bg-[var(--bg-tertiary)] rounded-md" style={{ overflow: 'visible' }}>
         {timeline.map((entry, i) => {
-          const info = getActionInfo(entry.action);
+          const info = getEntryDisplayInfo(entry);
           const left = ((entry.startSec - minStart) / totalRange) * 100;
-          const width = Math.max(1, (entry.durationSec / totalRange) * 100);
+          const totalWidth = Math.max(0.5, (entry.durationSec / totalRange) * 100);
+          const queueWidth = entry.queueWaitSec > 0 
+            ? Math.max(0.5, (entry.queueWaitSec / totalRange) * 100) 
+            : 0;
+          const serviceWidth = totalWidth - queueWidth;
+          
           return (
             <div
               key={i}
               className="absolute h-full cursor-pointer transition-opacity hover:opacity-80"
               style={{
                 left: `${left}%`,
-                width: `${width}%`,
-                backgroundColor: info.color,
+                width: `${totalWidth}%`,
               }}
               onMouseEnter={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
                 setHoveredEntry({ entry, x: rect.left + rect.width / 2 });
               }}
               onMouseLeave={() => setHoveredEntry(null)}
-            />
+            >
+              {/* Queue time - diagonal stripes */}
+              {queueWidth > 0 && (
+                <div
+                  className="absolute left-0 h-full"
+                  style={{
+                    width: `${(queueWidth / totalWidth) * 100}%`,
+                    background: stripePattern(info.color),
+                    backgroundColor: `${info.color}40`,
+                  }}
+                />
+              )}
+              {/* Service time - solid */}
+              {serviceWidth > 0 && (
+                <div
+                  className="absolute h-full"
+                  style={{
+                    left: `${(queueWidth / totalWidth) * 100}%`,
+                    width: `${(serviceWidth / totalWidth) * 100}%`,
+                    backgroundColor: info.color,
+                  }}
+                />
+              )}
+            </div>
           );
         })}
-        {nowSec !== undefined && nowSec > minStart && (
+        {/* Current time marker */}
+        {nowSec !== undefined && nowSec > minStart && nowSec <= maxEnd && (
           <div
-            className="absolute h-full w-0.5 bg-white/50 pointer-events-none"
-            style={{ left: `${Math.min(100, ((nowSec - minStart) / totalRange) * 100)}%` }}
+            className="absolute h-full w-0.5 bg-white/70 pointer-events-none"
+            style={{ left: `${((nowSec - minStart) / totalRange) * 100}%` }}
           />
         )}
         
         {/* Tooltip */}
         {hoveredEntry && (
           <div
-            className="absolute z-50 bottom-full mb-1 transform -translate-x-1/2"
-            style={{ left: `${((hoveredEntry.entry.startSec + hoveredEntry.entry.durationSec / 2 - minStart) / totalRange) * 100}%` }}
+            className="absolute bottom-full mb-1 transform -translate-x-1/2 pointer-events-none"
+            style={{ 
+              left: `${((hoveredEntry.entry.startSec + hoveredEntry.entry.durationSec / 2 - minStart) / totalRange) * 100}%`,
+              zIndex: 9999,
+            }}
           >
-            <NeedsTooltip
-              needs={hoveredEntry.entry.needsAfter}
-              action={hoveredEntry.entry.action}
-              duration={hoveredEntry.entry.durationSec}
-            />
+            <NeedsTooltip entry={hoveredEntry.entry} />
           </div>
         )}
       </div>
@@ -178,7 +266,7 @@ export function AgentTimeline({ timeline, nowSec }: AgentTimelineProps) {
       {/* Time markers */}
       <div className="flex justify-between text-[10px] text-[var(--text-secondary)] font-mono">
         <span>{formatTime(minStart)}</span>
-        <span>{timeline.length} actions • {formatDuration(maxEnd - minStart)}</span>
+        <span>{timeline.length} actions • {formatDuration(lastActionEnd - minStart)}</span>
         <span>{formatTime(maxEnd)}</span>
       </div>
     </div>

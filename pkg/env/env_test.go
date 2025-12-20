@@ -1523,3 +1523,57 @@ func minInt(a, b int) int {
 	return b
 }
 
+func TestRewardTick_EarlyGatePenalty(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+
+	// Flight departs at 2 hours (7200s), boarding opens at 90 min (5400s)
+	env := NewEnv(ap, 1, 42, 7200, DefaultWeather(), false, config.DefaultRewardCfg())
+	rewCfg := config.DefaultRewardCfg()
+	rewCfg.EarlyGatePenalty = 0.05 // Set a clear penalty for testing
+
+	a := &env.Agents[0]
+
+	// Move agent to airside with StageToGate
+	a.Stage = agent.StageToGate
+	a.Zone = airport.ZoneAirside
+	a.PosNode = a.GateNode // At the gate
+
+	// Time is 0, boarding opens at 5400s - way too early
+	env.NowSec = 0
+
+	dt := float32(10.0)
+	rewardEarly := env.RewardTick(a, rewCfg, dt, agent.PhaseFull)
+
+	// Should include early gate penalty (negative)
+	expectedPenalty := rewCfg.EarlyGatePenalty * dt
+	if rewardEarly >= 0 {
+		t.Errorf("reward should be negative when at gate early, got %f", rewardEarly)
+	}
+
+	// Now test when boarding is open (time >= departAtSec - 1800)
+	env.NowSec = 7200 - BoardingWindowSec + 100 // Boarding is open
+	rewardOpen := env.RewardTick(a, rewCfg, dt, agent.PhaseFull)
+
+	// Should NOT include early gate penalty (only time penalty and needs)
+	// The early reward should be more negative than when boarding is open
+	if rewardEarly >= rewardOpen {
+		t.Errorf("reward when early (%f) should be less than when boarding open (%f), penalty per tick: %f",
+			rewardEarly, rewardOpen, expectedPenalty)
+	}
+
+	// Test that penalty doesn't apply when NOT at gate node
+	a.PosNode = a.GateNode - 1 // Not at gate
+	if a.PosNode < 0 {
+		a.PosNode = a.GateNode + 1
+	}
+	env.NowSec = 0 // Early again
+	rewardNotAtGate := env.RewardTick(a, rewCfg, dt, agent.PhaseFull)
+
+	// Should be same as when boarding is open (no early gate penalty)
+	if rewardNotAtGate < rewardEarly {
+		t.Errorf("reward when not at gate (%f) should be greater than when at gate early (%f)",
+			rewardNotAtGate, rewardEarly)
+	}
+}
+

@@ -16,23 +16,23 @@ const ZOOM_STEP = 0.15;
 const PAN_STEP = 30;
 
 const NODE_COLORS: Record<string, string> = {
-  waypoint: '#6b7280',
-  checkin: '#8b5cf6',
-  security_entry: '#f97316',
-  security_exit: '#f97316',
-  gate: '#06b6d4',
-  food: '#ef4444',
-  drink: '#3b82f6',
-  wc: '#a855f7',
-  urinal: '#a855f7',
-  bench: '#78716c',
-  social_spot: '#ec4899',
-  calm_spot: '#14b8a6',
-  smoking_area: '#78716c',
+  waypoint: '#9ca3af',
+  checkin: '#a3e635',        // Lime-400 - matches check-in progress
+  security_entry: '#f59e0b', // Amber-500 - security warning
+  security_exit: '#f59e0b',
+  gate: '#6366f1',           // Indigo-500 - destination
+  food: '#ea580c',           // Orange-600 - warm food
+  drink: '#0891b2',          // Cyan-600 - water
+  wc: '#c026d3',             // Fuchsia-600 - bathroom
+  urinal: '#c026d3',
+  bench: '#7c3aed',          // Violet-600 - resting
+  social_spot: '#db2777',    // Pink-600 - social
+  calm_spot: '#0f766e',      // Teal-700 - calming
+  smoking_area: '#a16207',   // Yellow-700 - tobacco
   bus_drop: '#3b82f6',
-  car_drop: '#22c55e',
+  car_drop: '#22c55e',       // Green-500 - entry
   taxi_drop: '#eab308',
-  entrance: '#f97316',
+  entrance: '#22c55e',       // Green-500 - entry
 };
 
 const NODE_ICONS: Record<string, string> = {
@@ -64,6 +64,53 @@ const ZONE_COLORS: Record<number, { fill: string; stroke: string }> = {
   [0]: { fill: 'rgba(59, 130, 246, 0.2)', stroke: 'rgba(59, 130, 246, 0.6)' },   // landside - blue
   [1]: { fill: 'rgba(34, 197, 94, 0.2)', stroke: 'rgba(34, 197, 94, 0.6)' },     // airside - green
 };
+
+type FlowDirection = 'left-to-right' | 'right-to-left' | 'top-to-bottom' | 'bottom-to-top';
+
+function getMapFlowDirection(airport: AirportDTO): FlowDirection {
+  // Find outside (zone -1) and airside (zone 1) to determine flow
+  const outside = airport.zones.find(z => z.id === -1);
+  const airside = airport.zones.find(z => z.id === 1);
+  
+  if (!outside || !airside) return 'left-to-right';
+  
+  const outsideCenterX = (outside.minX + outside.maxX) / 2;
+  const outsideCenterY = (outside.minY + outside.maxY) / 2;
+  const airsideCenterX = (airside.minX + airside.maxX) / 2;
+  const airsideCenterY = (airside.minY + airside.maxY) / 2;
+  
+  const dx = airsideCenterX - outsideCenterX;
+  const dy = airsideCenterY - outsideCenterY;
+  
+  // Determine primary axis of movement
+  if (Math.abs(dx) > Math.abs(dy)) {
+    return dx > 0 ? 'left-to-right' : 'right-to-left';
+  } else {
+    return dy > 0 ? 'top-to-bottom' : 'bottom-to-top';
+  }
+}
+
+const DIRECTION_CONFIG: Record<FlowDirection, { label: string }> = {
+  'left-to-right': { label: 'L → R' },
+  'right-to-left': { label: 'R → L' },
+  'top-to-bottom': { label: 'T → B' },
+  'bottom-to-top': { label: 'B → T' },
+};
+
+function MapDirectionIndicator({ airport }: { airport: AirportDTO }) {
+  const direction = useMemo(() => getMapFlowDirection(airport), [airport]);
+  const config = DIRECTION_CONFIG[direction];
+  
+  return (
+    <div className="absolute top-2 left-2 z-10 bg-[var(--bg-secondary)]/90 backdrop-blur-sm border border-[var(--border-color)] rounded-lg shadow-lg px-2.5 py-1.5">
+      <div className="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-primary)]">
+        <span>🚪</span>
+        <span>{config.label}</span>
+        <span>🛫</span>
+      </div>
+    </div>
+  );
+}
 
 export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showWaypoints = false, speed = 1 }: MapViewProps) {
   const [zoom, setZoom] = useState(1);
@@ -261,6 +308,9 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       onMouseLeave={handleMouseUp}
       style={{ cursor: isDragging ? 'grabbing' : 'grab' }}
     >
+      {/* Map flow direction indicator */}
+      <MapDirectionIndicator airport={airport} />
+
       {/* Zoom controls */}
       <div className="absolute top-2 right-2 z-10 flex flex-col gap-1">
         <button

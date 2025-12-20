@@ -76,11 +76,14 @@ type TaskDTO struct {
 
 // TimelineEntryDTO represents a completed action with its duration and needs snapshot.
 type TimelineEntryDTO struct {
-	Action      string   `json:"action"`
-	StartSec    float32  `json:"startSec"`
-	DurationSec float32  `json:"durationSec"`
-	TargetNode  int      `json:"targetNode"`
-	NeedsAfter  NeedsDTO `json:"needsAfter"`
+	Action       string   `json:"action"`
+	StartSec     float32  `json:"startSec"`
+	DurationSec  float32  `json:"durationSec"`
+	QueueWaitSec float32  `json:"queueWaitSec"`
+	TargetNode   int      `json:"targetNode"`
+	NeedsAfter   NeedsDTO `json:"needsAfter"`
+	ScoreAfter   float32  `json:"scoreAfter"`
+	StageAfter   string   `json:"stageAfter"`
 }
 
 // AgentDTO represents an agent for JSON serialization.

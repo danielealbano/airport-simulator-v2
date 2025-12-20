@@ -338,10 +338,11 @@ func buildTimelineDTO(a *agent.Agent) []TimelineEntryDTO {
 	timeline := make([]TimelineEntryDTO, len(a.Timeline))
 	for i, entry := range a.Timeline {
 		timeline[i] = TimelineEntryDTO{
-			Action:      entry.Action.String(),
-			StartSec:    entry.StartSec,
-			DurationSec: entry.DurationSec,
-			TargetNode:  entry.TargetNode,
+			Action:       entry.Action.String(),
+			StartSec:     entry.StartSec,
+			DurationSec:  entry.DurationSec,
+			QueueWaitSec: entry.QueueWaitSec,
+			TargetNode:   entry.TargetNode,
 			NeedsAfter: NeedsDTO{
 				Hunger: entry.NeedsAfter.Hunger,
 				Thirst: entry.NeedsAfter.Thirst,
@@ -352,6 +353,8 @@ func buildTimelineDTO(a *agent.Agent) []TimelineEntryDTO {
 				Panic:  entry.NeedsAfter.Panic,
 				Smoke:  entry.NeedsAfter.Smoke,
 			},
+			ScoreAfter: entry.ScoreAfter,
+			StageAfter: entry.StageAfter.String(),
 		}
 	}
 	return timeline

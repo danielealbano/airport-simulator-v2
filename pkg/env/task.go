@@ -28,6 +28,7 @@ func (e *Env) checkFlightMissed(a *agent.Agent) {
 // Returns false if the task could not be started (e.g., queue is full).
 func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 	serviceSec := act.ServiceTimeSec()
+	var queueWaitSec float32
 
 	// Reset queue tracking
 	a.InQueueNode = -1
@@ -44,6 +45,7 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 
 		// Use action's service time for queue wait calculation (unified)
 		waitTime := q.WaitTime(a.ID, serviceSec)
+		queueWaitSec = waitTime
 		serviceSec += waitTime
 
 		// Track queue membership for abandonment
@@ -60,6 +62,7 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 			q.Join(a.ID, e.NowSec)
 
 			waitTime := q.WaitTime(a.ID, node.BaseServiceSec)
+			queueWaitSec = waitTime
 			serviceSec += node.BaseServiceSec + waitTime // Include actual service time
 
 			a.InQueueNode = targetNode
@@ -72,6 +75,7 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 		TargetNode:   targetNode,
 		RemainSec:    serviceSec,
 		StartedAtSec: e.NowSec,
+		QueueWaitSec: queueWaitSec,
 	}
 	return true
 }
@@ -84,6 +88,7 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	actionForTimeline := a.Task.Action
 	startSecForTimeline := a.Task.StartedAtSec
 	targetNodeForTimeline := a.Task.TargetNode
+	queueWaitForTimeline := a.Task.QueueWaitSec
 	duration := e.NowSec - a.Task.StartedAtSec
 
 	// Track action count
@@ -154,11 +159,14 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 
 	// Record timeline entry with needs snapshot after effects applied
 	a.Timeline = append(a.Timeline, agent.TimelineEntry{
-		Action:      actionForTimeline,
-		StartSec:    startSecForTimeline,
-		DurationSec: duration,
-		TargetNode:  targetNodeForTimeline,
-		NeedsAfter:  a.Needs, // Capture needs after action effects
+		Action:       actionForTimeline,
+		StartSec:     startSecForTimeline,
+		DurationSec:  duration,
+		QueueWaitSec: queueWaitForTimeline,
+		TargetNode:   targetNodeForTimeline,
+		NeedsAfter:   a.Needs,  // Capture needs after action effects
+		ScoreAfter:   a.Score,  // Capture score after action
+		StageAfter:   a.Stage,  // Capture stage after action (shows progress)
 	})
 
 	// Clear queue tracking

@@ -33,6 +33,11 @@ func (e *Env) RewardTick(a *agent.Agent, cfg config.RewardCfg, dt float32, phase
 	r := float32(0)
 	r -= cfg.TimePenaltyPerSec * dt
 
+	// Penalty for loitering at gate before boarding opens
+	if a.Stage == agent.StageToGate && a.PosNode == a.GateNode && !e.IsBoardingOpen(a) {
+		r -= cfg.EarlyGatePenalty * dt
+	}
+
 	// Only apply needs shaping in full phase
 	if phase == agent.PhaseFull {
 		// Threshold-based penalties: only penalize when need exceeds threshold
@@ -109,13 +114,31 @@ func FinalStatePenalty(a *agent.Agent, cfg config.RewardCfg) float32 {
 	return penalty
 }
 
-// SatisfactionBonus calculates positive reward for satisfying a need.
-// Takes needBefore (the need level before the action) and returns bonus.
-// Higher needs = bigger reward for satisfying them.
+// SatisfactionBonus calculates reward/penalty for satisfying a need.
+// - Below 20%: penalty (wasteful action)
+// - 20%-40%: no bonus/penalty (neutral)
+// - Above 40%: scaled bonus (quadratic, higher need = bigger reward)
 func SatisfactionBonus(act agent.Action, needBefore float32, cfg config.RewardCfg) float32 {
 	if !act.IsNeedSatisfying() {
 		return 0
 	}
-	// Bonus scales with how high the need was (more reward for urgent satisfaction)
-	return cfg.SatisfactionBonusPerUnit * needBefore
+
+	const (
+		wastefulThreshold = 0.20
+		rewardThreshold   = 0.40
+	)
+
+	// Penalty for satisfying when need is very low (wasteful)
+	if needBefore < wastefulThreshold {
+		return cfg.SatisfactionWastefulPenalty
+	}
+
+	// No reward in the neutral zone
+	if needBefore < rewardThreshold {
+		return 0
+	}
+
+	// Above 40%: quadratic bonus scaling with urgency
+	urgency := (needBefore - rewardThreshold) / (1.0 - rewardThreshold)
+	return cfg.SatisfactionBonusPerUnit * urgency * urgency
 }

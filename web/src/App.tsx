@@ -48,7 +48,7 @@ function App() {
   return (
     <div className={`${darkMode ? '' : 'light'} h-screen flex flex-col bg-[var(--bg-primary)]`}>
       {/* Header */}
-      <header className="h-12 px-4 flex items-center justify-between border-b border-[var(--bg-tertiary)] bg-[var(--bg-secondary)]">
+      <header className="h-12 px-4 flex items-center justify-between border-b border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] shrink-0">
         {/* Left: Logo + Status */}
         <div className="flex items-center gap-3">
           <span className="text-xl">🛫</span>
@@ -148,22 +148,26 @@ function App() {
         </div>
       </header>
 
-      {/* Main content - split vertically 1/3 top, 2/3 bottom */}
+      {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden min-h-0">
-        {/* Top section: 3 columns (1/3 height) */}
-        <div className="h-1/3 flex overflow-hidden min-h-0">
-          {/* Left: General Info */}
-          <aside className="w-72 p-3 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
+        {/* Top row: Training info + Agents list */}
+        <div className="h-80 flex overflow-hidden shrink-0 border-b border-[var(--bg-tertiary)]">
+          {/* Left: Training Info */}
+          <aside className="w-64 p-2 border-r border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden shrink-0">
             <InfoPanel state={state} />
           </aside>
 
-          {/* Center: Agents List */}
-          <main className="flex-1 min-w-[400px] p-3 overflow-hidden flex flex-col">
-            <div className="flex items-center justify-between mb-2">
+          {/* Right: Agents List (expanded) */}
+          <main className="flex-1 p-2 overflow-hidden flex flex-col bg-[var(--bg-secondary)]">
+            <div className="flex items-center justify-between mb-1">
               <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase">
                 Agents ({state?.agentCounts.total ?? 0})
               </h3>
               <div className="flex gap-2 text-xs">
+                <span className="flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-gray-500"></span>
+                  {state?.agentCounts.pending ?? 0}
+                </span>
                 <span className="flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
                   {state?.agentCounts.active ?? 0}
@@ -178,7 +182,7 @@ function App() {
                 </span>
               </div>
             </div>
-            <div className="flex-1 overflow-y-auto bg-[var(--bg-tertiary)]/30 rounded p-2">
+            <div className="flex-1 overflow-y-auto bg-[var(--bg-tertiary)]/30 rounded p-1.5">
               <AgentGrid
                 agents={allAgents}
                 selectedAgentId={selectedAgentId}
@@ -186,19 +190,19 @@ function App() {
               />
             </div>
           </main>
-
-          {/* Right: Agent Details */}
-          <aside className="w-80 p-3 border-l border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] overflow-hidden">
-            <AgentPanel
-              agent={selectedAgent}
-              nodes={airport?.nodes ?? []}
-              nowSec={state?.nowSec ?? 0}
-            />
-          </aside>
         </div>
 
-        {/* Bottom section: Map (2/3 height) */}
-        <div className="h-2/3 min-h-0 border-t border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] p-3 overflow-hidden">
+        {/* Middle row: Agent Detail (3 columns) */}
+        <div className="h-44 p-2 border-b border-[var(--bg-tertiary)] bg-[var(--bg-secondary)] shrink-0" style={{ overflow: 'visible' }}>
+          <AgentPanel
+            agent={selectedAgent}
+            nodes={airport?.nodes ?? []}
+            nowSec={state?.nowSec ?? 0}
+          />
+        </div>
+
+        {/* Bottom section: Map */}
+        <div className="flex-1 min-h-0 bg-[var(--bg-secondary)] p-2 overflow-hidden">
           <div className="w-full h-full bg-[var(--bg-primary)] rounded overflow-hidden">
             <MapView
               airport={airport}

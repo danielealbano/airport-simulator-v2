@@ -182,15 +182,19 @@ type Task struct {
 	TargetNode   int
 	RemainSec    float32
 	StartedAtSec float32
+	QueueWaitSec float32 // Estimated queue wait time when task started
 }
 
 // TimelineEntry records a completed action with its duration and needs snapshot.
 type TimelineEntry struct {
-	Action      Action
-	StartSec    float32
-	DurationSec float32
-	TargetNode  int
-	NeedsAfter  Needs // Needs state after the action completed
+	Action       Action
+	StartSec     float32
+	DurationSec  float32
+	QueueWaitSec float32 // How much of the duration was waiting in queue
+	TargetNode   int
+	NeedsAfter   Needs   // Needs state after the action completed
+	ScoreAfter   float32 // Agent score after the action completed
+	StageAfter   Stage   // Agent stage after the action completed
 }
 
 // Agent represents a passenger in the airport.

@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import type { AgentDTO } from '../types';
 import { AgentTimeline } from './AgentTimeline';
+import { TimelineDebugModal } from './TimelineDebugModal';
 
 interface AgentModalProps {
   agent: AgentDTO;
@@ -94,9 +96,11 @@ function formatFullTime(seconds: number): string {
 }
 
 export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
+  const [showDebug, setShowDebug] = useState(false);
+  
   return (
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
-      <div className="bg-[var(--bg-secondary)] rounded-lg shadow-xl max-w-md w-full max-h-[80vh] overflow-hidden flex flex-col">
+      <div className="bg-[var(--bg-secondary)] rounded-lg shadow-xl max-w-md w-full max-h-[80vh] flex flex-col">
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--bg-tertiary)]">
           <div className="flex items-center gap-3">
@@ -149,25 +153,6 @@ export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
             <div>
               <span className="text-[var(--text-secondary)] text-sm">Stage:</span>
               <span className="ml-2 text-sm capitalize">{agent.stage.replace('_', ' ')}</span>
-            </div>
-          </div>
-
-          {/* Location */}
-          <div className="bg-[var(--bg-tertiary)]/30 rounded-lg p-3">
-            <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
-              Location
-            </h3>
-            <div className="grid grid-cols-2 gap-2 text-sm">
-              <div>
-                <span className="text-[var(--text-secondary)]">Node:</span>
-                <span className="ml-2 font-mono">#{agent.posNode}</span>
-              </div>
-              <div>
-                <span className="text-[var(--text-secondary)]">Position:</span>
-                <span className="ml-2 font-mono">
-                  ({agent.posX.toFixed(1)}, {agent.posY.toFixed(1)})
-                </span>
-              </div>
             </div>
           </div>
 
@@ -247,27 +232,40 @@ export function AgentModal({ agent, onClose, onBack }: AgentModalProps) {
               Final Needs
             </h3>
             <div className="space-y-2">
-              <NeedBar label="Hunger" value={agent.needs.hunger} icon="🍔" color="#ef4444" />
-              <NeedBar label="Thirst" value={agent.needs.thirst} icon="💧" color="#3b82f6" />
-              <NeedBar label="Pee" value={agent.needs.pee} icon="🚽" color="#a855f7" />
-              <NeedBar label="Poo" value={agent.needs.poo} icon="💩" color="#78716c" />
-              <NeedBar label="Tired" value={agent.needs.tired} icon="😴" color="#6b7280" />
-              <NeedBar label="Social" value={agent.needs.social} icon="💬" color="#ec4899" />
-              <NeedBar label="Panic" value={agent.needs.panic} icon="😰" color="#ef4444" />
-              <NeedBar label="Smoke" value={agent.needs.smoke} icon="🚬" color="#9ca3af" />
+              <NeedBar label="Hunger" value={agent.needs.hunger} icon="🍔" color="#ea580c" />
+              <NeedBar label="Thirst" value={agent.needs.thirst} icon="💧" color="#0891b2" />
+              <NeedBar label="Pee" value={agent.needs.pee} icon="🚽" color="#c026d3" />
+              <NeedBar label="Poo" value={agent.needs.poo} icon="💩" color="#78350f" />
+              <NeedBar label="Tired" value={agent.needs.tired} icon="😴" color="#1e3a8a" />
+              <NeedBar label="Social" value={agent.needs.social} icon="💬" color="#db2777" />
+              <NeedBar label="Panic" value={agent.needs.panic} icon="😰" color="#dc2626" />
+              <NeedBar label="Smoke" value={agent.needs.smoke} icon="🚬" color="#a16207" />
             </div>
           </div>
 
-          {/* Action Timeline */}
-          {agent.timeline && agent.timeline.length > 0 && (
-            <div className="bg-[var(--bg-tertiary)]/30 rounded-lg p-3">
-              <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase mb-2">
+        </div>
+        
+        {/* Action Timeline - outside scrollable area for tooltip visibility */}
+        {agent.timeline && agent.timeline.length > 0 && (
+          <div className="border-t border-[var(--bg-tertiary)] p-3" style={{ overflow: 'visible' }}>
+            <div className="flex items-center justify-between mb-2">
+              <h3 className="text-xs font-semibold text-[var(--text-secondary)] uppercase">
                 Action Timeline
               </h3>
-              <AgentTimeline timeline={agent.timeline} />
+              <button
+                onClick={() => setShowDebug(true)}
+                className="px-1.5 py-0.5 text-[9px] bg-[var(--bg-tertiary)] hover:bg-[var(--accent-color)] rounded text-[var(--text-secondary)] hover:text-white transition-colors"
+                title="Show debug info"
+              >
+                Debug
+              </button>
             </div>
-          )}
-        </div>
+            <AgentTimeline timeline={agent.timeline} maxTimeSec={agent.departAtSec} />
+          </div>
+        )}
+        
+        {/* Debug Modal */}
+        {showDebug && <TimelineDebugModal agent={agent} onClose={() => setShowDebug(false)} />}
       </div>
     </div>
   );

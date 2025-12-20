@@ -46,13 +46,18 @@ type RewardCfg struct {
 	FinalNeedThreshold      float32
 
 	// Satisfaction bonus for completing need-satisfying actions
-	// Bonus = SatisfactionBonusPerUnit * needValueBefore (higher need = bigger reward for satisfying)
+	// Bonus = SatisfactionBonusPerUnit * urgency^2 (higher need = bigger reward)
 	SatisfactionBonusPerUnit float32
+	// Penalty for satisfying needs when they're very low (wasteful action)
+	SatisfactionWastefulPenalty float32
 
 	// Starting score compensation for longer wait times
 	// Formula: StartingScoreBase * pow(waitHours, StartingScoreExponent)
 	StartingScoreBase     float32
 	StartingScoreExponent float32
+
+	// Penalty per second for loitering at gate before boarding opens
+	EarlyGatePenalty float32
 }
 
 // DefaultRewardCfg returns sensible default reward configuration.
@@ -97,10 +102,13 @@ func DefaultRewardCfg() RewardCfg {
 		FinalNeedThreshold:      0.7,
 
 		// Satisfaction bonus: reward for satisfying needs (scales with need level)
-		SatisfactionBonusPerUnit: 8.0,
+		SatisfactionBonusPerUnit:    8.0,
+		SatisfactionWastefulPenalty: -2.0,
 
 		StartingScoreBase:     4.0,
 		StartingScoreExponent: 1.0,
+
+		EarlyGatePenalty: 0.01, // Per-second penalty for waiting at gate before boarding opens
 	}
 }
 
@@ -192,6 +200,11 @@ func (c RewardCfg) Validate() error {
 	}
 	if c.QueueAbandonGate > 0 {
 		return errors.New("QueueAbandonGate must be non-positive")
+	}
+
+	// Early gate penalty should be non-negative
+	if c.EarlyGatePenalty < 0 {
+		return errors.New("EarlyGatePenalty must be non-negative")
 	}
 
 	return nil
