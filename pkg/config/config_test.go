@@ -218,6 +218,12 @@ func TestRewardCfgValidate(t *testing.T) {
 		{"positive action change penalty", func(c *RewardCfg) { c.ActionChangePenalty = 1 }, true},
 		{"zero action change penalty is ok", func(c *RewardCfg) { c.ActionChangePenalty = 0 }, false},
 		{"negative action change penalty is ok", func(c *RewardCfg) { c.ActionChangePenalty = -0.05 }, false},
+		{"positive wait penalty", func(c *RewardCfg) { c.WaitPenalty = 1 }, true},
+		{"zero wait penalty is ok", func(c *RewardCfg) { c.WaitPenalty = 0 }, false},
+		{"negative wait penalty is ok", func(c *RewardCfg) { c.WaitPenalty = -0.5 }, false},
+		{"zero consecutive wait threshold", func(c *RewardCfg) { c.ConsecutiveWaitThreshold = 0 }, true},
+		{"negative consecutive wait threshold", func(c *RewardCfg) { c.ConsecutiveWaitThreshold = -1 }, true},
+		{"positive consecutive wait threshold is ok", func(c *RewardCfg) { c.ConsecutiveWaitThreshold = 5 }, false},
 	}
 
 	for _, tt := range tests {

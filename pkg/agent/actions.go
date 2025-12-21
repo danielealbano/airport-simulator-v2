@@ -419,31 +419,51 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Wait is always legal
+	// Wait is only legal in Gate and Full phases
+	// In Checkin/Security phases, agent must make progress (no idle waiting)
+	if checker.Phase >= PhaseGate {
 	legal[ActWait] = true
+	}
 
-	// Stage progression actions - mutually exclusive based on zone + stage
+	// Stage progression actions - restricted by curriculum phase
+	// PhaseCheckin: only ActEnterAirport, ActCheckin
+	// PhaseSecurity: adds ActSecurityEntry
+	// PhaseGate/PhaseFull: adds ActBoard
+
+	// ActEnterAirport: always allowed in all phases (if zone/stage match)
 	legal[ActEnterAirport] = agent.Zone == airport.ZoneOutside &&
 		agent.Stage == StageToEntrance
 
+	// ActCheckin: allowed in all phases (if zone/stage match)
 	legal[ActCheckin] = agent.Zone == airport.ZoneLandside &&
 		agent.Stage == StageToCheckin
 
-	legal[ActSecurityEntry] = agent.Zone == airport.ZoneLandside &&
-		agent.Stage == StageToSecurity
+	// ActSecurityEntry: only allowed in PhaseSecurity, PhaseGate, PhaseFull
+	if checker.Phase >= PhaseSecurity {
+		legal[ActSecurityEntry] = agent.Zone == airport.ZoneLandside &&
+			agent.Stage == StageToSecurity
+	}
 
-	// Board: must be in airside, at gate stage, boarding open, no critical needs
-	legal[ActBoard] = agent.Zone == airport.ZoneAirside &&
-		agent.Stage == StageToGate &&
-		checker.IsBoardingOpen &&
-		!agent.HasCriticalNeed()
+	// ActBoard: only allowed in PhaseGate and PhaseFull
+	// HasCriticalNeed() blocking only applies in PhaseFull
+	if checker.Phase >= PhaseGate {
+		canBoard := agent.Zone == airport.ZoneAirside &&
+			agent.Stage == StageToGate &&
+			checker.IsBoardingOpen
+		// Only enforce critical need check in full phase
+		if checker.Phase == PhaseFull {
+			canBoard = canBoard && !agent.HasCriticalNeed()
+		}
+		legal[ActBoard] = canBoard
+	}
 
 	// No POIs in outside zone
 	if agent.Zone == airport.ZoneOutside {
 		return legal
 	}
 
-	// Early curriculum phases: only stage actions + wait
+	// Early curriculum phases: only stage actions (no POIs)
+	// Note: wait is only legal in Gate/Full phases
 	if checker.Phase < PhaseFull {
 		return legal
 	}

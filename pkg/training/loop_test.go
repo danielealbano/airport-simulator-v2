@@ -3,8 +3,10 @@ package training
 import (
 	"testing"
 
+	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
 	"github.com/danielealbano/airport-simulator/pkg/config"
+	"github.com/danielealbano/airport-simulator/pkg/env"
 	"github.com/danielealbano/airport-simulator/pkg/nn"
 )
 
@@ -74,6 +76,7 @@ func TestCalculateEpsilon(t *testing.T) {
 			EpsStart:         1.0,
 			EpsEnd:           0.1,
 			EpsDecayEpisodes: 100,
+			EpsOffset:        -1, // default: use totalEp as-is
 		},
 	}
 
@@ -94,6 +97,57 @@ func TestCalculateEpsilon(t *testing.T) {
 			t.Errorf("episode %d: got eps=%.3f, want [%.3f, %.3f]",
 				tt.episode, eps, tt.wantMin, tt.wantMax)
 		}
+	}
+}
+
+func TestCalculateEpsilon_WithOffset(t *testing.T) {
+	// Simulate resuming from episode 500 with fresh epsilon decay
+	trainer := &Trainer{
+		StartEpisode: 500, // Resumed from checkpoint at episode 500
+		TrainCfg: TrainerCfg{
+			EpsStart:         1.0,
+			EpsEnd:           0.1,
+			EpsDecayEpisodes: 100,
+			EpsOffset:        0, // Fresh start: decay from 0
+		},
+	}
+
+	tests := []struct {
+		totalEp int // StartEpisode + session episode
+		wantMin float32
+		wantMax float32
+	}{
+		{500, 0.9, 1.0},   // totalEp=500, effectiveEp=0 -> start
+		{550, 0.5, 0.6},   // totalEp=550, effectiveEp=50 -> midpoint
+		{600, 0.1, 0.11},  // totalEp=600, effectiveEp=100 -> end of decay
+		{700, 0.1, 0.11},  // totalEp=700, effectiveEp=200 -> past decay
+	}
+
+	for _, tt := range tests {
+		eps := trainer.calculateEpsilon(tt.totalEp)
+		if eps < tt.wantMin || eps > tt.wantMax {
+			t.Errorf("totalEp=%d: got eps=%.3f, want [%.3f, %.3f]",
+				tt.totalEp, eps, tt.wantMin, tt.wantMax)
+		}
+	}
+}
+
+func TestCalculateEpsilon_LegacyBehavior(t *testing.T) {
+	// Without EpsOffset (or -1), epsilon should decay based on totalEp
+	trainer := &Trainer{
+		StartEpisode: 500,
+		TrainCfg: TrainerCfg{
+			EpsStart:         1.0,
+			EpsEnd:           0.1,
+			EpsDecayEpisodes: 100,
+			EpsOffset:        -1, // Legacy: use totalEp as-is
+		},
+	}
+
+	// At totalEp=500, epsilon should already be at EpsEnd (past decay)
+	eps := trainer.calculateEpsilon(500)
+	if eps < 0.1 || eps > 0.11 {
+		t.Errorf("legacy mode totalEp=500: got eps=%.3f, want ~0.1", eps)
 	}
 }
 
@@ -191,5 +245,124 @@ func TestHelperFunctions(t *testing.T) {
 	emptyAvg := computeAvgLoss(nil)
 	if emptyAvg != 0 {
 		t.Errorf("computeAvgLoss(nil) = %f, expected 0", emptyAvg)
-			}
+	}
+}
+
+func TestPhaseGoalReached(t *testing.T) {
+	t.Run("PhaseCheckin goal is StageToSecurity", func(t *testing.T) {
+		a := &agent.Agent{Stage: agent.StageToCheckin}
+		if phaseGoalReached(a, agent.PhaseCheckin) {
+			t.Error("should not be reached at StageToCheckin")
 		}
+
+		a.Stage = agent.StageToSecurity
+		if !phaseGoalReached(a, agent.PhaseCheckin) {
+			t.Error("should be reached at StageToSecurity")
+		}
+
+		a.Stage = agent.StageToGate // past goal
+		if !phaseGoalReached(a, agent.PhaseCheckin) {
+			t.Error("should be reached past the goal stage")
+		}
+	})
+
+	t.Run("PhaseSecurity goal is StageToGate", func(t *testing.T) {
+		a := &agent.Agent{Stage: agent.StageToSecurity}
+		if phaseGoalReached(a, agent.PhaseSecurity) {
+			t.Error("should not be reached at StageToSecurity")
+		}
+
+		a.Stage = agent.StageToGate
+		if !phaseGoalReached(a, agent.PhaseSecurity) {
+			t.Error("should be reached at StageToGate")
+		}
+	})
+
+	t.Run("PhaseGate and PhaseFull goal is Boarded", func(t *testing.T) {
+		a := &agent.Agent{Stage: agent.StageToGate, Boarded: false}
+		if phaseGoalReached(a, agent.PhaseGate) {
+			t.Error("should not be reached when not boarded")
+		}
+
+		a.Boarded = true
+		if !phaseGoalReached(a, agent.PhaseGate) {
+			t.Error("should be reached when boarded")
+		}
+		if !phaseGoalReached(a, agent.PhaseFull) {
+			t.Error("should be reached when boarded in PhaseFull")
+		}
+	})
+}
+
+func TestFinalizeEpisode(t *testing.T) {
+	rewCfg := config.DefaultRewardCfg()
+
+	trainer := &Trainer{
+		RewardCfg: rewCfg,
+	}
+
+	apCfg := airport.DefaultGenerateCfg()
+	result := airport.GenerateWithGrid(apCfg)
+	ap := result.Airport
+
+	simEnv := env.NewEnv(ap, 3, 12345, 3600, false, rewCfg)
+
+	t.Run("PhaseCheckin applies miss penalty to undone agents", func(t *testing.T) {
+		// Reset agents
+		simEnv.Agents[0].Done = false
+		simEnv.Agents[0].Missed = false
+		simEnv.Agents[0].Stage = agent.StageToCheckin // Not reached goal
+		simEnv.Agents[0].Score = 0
+		simEnv.Agents[0].HasPending = false
+
+		simEnv.Agents[1].Done = true // Already done (reached goal earlier)
+		simEnv.Agents[1].Missed = false
+		simEnv.Agents[1].Score = 0
+
+		simEnv.Agents[2].Done = true // Already done
+		simEnv.Agents[2].Score = 0
+
+		missRet := trainer.finalizeEpisode(simEnv, ap, agent.PhaseCheckin)
+
+		// Agent 0 should be marked missed and penalized
+		if !simEnv.Agents[0].Done || !simEnv.Agents[0].Missed {
+			t.Error("Agent 0 should be Done and Missed")
+		}
+		if simEnv.Agents[0].Score >= 0 {
+			t.Errorf("Agent 0 should have negative score from penalty, got %f", simEnv.Agents[0].Score)
+		}
+
+		// Agents 1 and 2 were already done, unchanged
+		if simEnv.Agents[1].Score != 0 || simEnv.Agents[2].Score != 0 {
+			t.Error("Already-done agents should have unchanged score")
+		}
+
+		// Total miss return should be the penalty for 1 agent
+		if missRet >= 0 {
+			t.Errorf("missRet should be negative, got %f", missRet)
+		}
+	})
+
+	t.Run("Agents who reach goal are not penalized", func(t *testing.T) {
+		// Reset agent
+		simEnv.Agents[0].Done = false
+		simEnv.Agents[0].Missed = false
+		simEnv.Agents[0].Stage = agent.StageToSecurity // Reached checkin goal
+		simEnv.Agents[0].Score = 0
+
+		missRet := trainer.finalizeEpisode(simEnv, ap, agent.PhaseCheckin)
+
+		// Agent 0 reached goal, should not be missed
+		if simEnv.Agents[0].Missed {
+			t.Error("Agent 0 should NOT be Missed (reached goal)")
+		}
+		if simEnv.Agents[0].Score != 0 {
+			t.Errorf("Agent 0 should have no penalty, got %f", simEnv.Agents[0].Score)
+		}
+
+		// No penalty return since goal was reached
+		if missRet != 0 {
+			t.Errorf("missRet should be 0 when all undone agents reached goal, got %f", missRet)
+		}
+	})
+}

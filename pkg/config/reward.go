@@ -69,6 +69,10 @@ type RewardCfg struct {
 
 	// Continuation bonus (rewards commitment to a plan)
 	ContinuationBonus float32 // Bonus for each decision that maintains the same destination
+
+	// Wait penalty (only applies in Gate/Full phases after threshold consecutive waits)
+	WaitPenalty              float32 // Penalty for excessive consecutive waiting
+	ConsecutiveWaitThreshold int     // Number of consecutive waits before penalty applies (default: 5)
 }
 
 // DefaultRewardCfg returns sensible default reward configuration.
@@ -128,6 +132,9 @@ func DefaultRewardCfg() RewardCfg {
 		ActionChangePenalty: -2.0, // Significant penalty for changing action/destination
 
 		ContinuationBonus: 0.1, // Small reward for maintaining same destination
+
+		WaitPenalty:              -1.0, // Penalty for excessive consecutive waiting
+		ConsecutiveWaitThreshold: 5,    // 5 consecutive waits (25 seconds) before penalty
 	}
 }
 
@@ -245,6 +252,16 @@ func (c RewardCfg) Validate() error {
 	// Continuation bonus should be non-negative
 	if c.ContinuationBonus < 0 {
 		return errors.New("ContinuationBonus must be non-negative")
+	}
+
+	// Wait penalty should be negative or zero
+	if c.WaitPenalty > 0 {
+		return errors.New("WaitPenalty must be non-positive")
+	}
+
+	// Consecutive wait threshold should be positive
+	if c.ConsecutiveWaitThreshold <= 0 {
+		return errors.New("ConsecutiveWaitThreshold must be positive")
 	}
 
 	return nil

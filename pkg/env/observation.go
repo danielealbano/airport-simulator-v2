@@ -25,18 +25,19 @@ const (
 
 // Observation dimensions
 const (
-	SelfDim   = 36                                    // Dimensions for self entity (includes intent context)
+	SelfDim   = 37                                    // Dimensions for self entity (includes intent context + consecutive waits)
 	ActionDim = 8                                     // Dimensions per action entity (+1 for visibility level)
-	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 36 + 30*8 = 276
+	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 37 + 30*8 = 277
 )
 
 // Observation normalization constants
 const (
-	WalkingSpeedMps   = 1.2   // Average walking speed in meters per second
-	MaxQueueLenNorm   = 10.0  // Maximum queue length for normalization
-	MaxQueueWaitSec   = 300.0 // Maximum queue wait time (5 minutes) for normalization
-	MaxServiceTimeSec = 300.0 // Maximum service time (5 minutes) for normalization
-	MaxTempDeviation  = 10.0  // Maximum temperature deviation for normalization
+	WalkingSpeedMps       = 1.2   // Average walking speed in meters per second
+	MaxQueueLenNorm       = 10.0  // Maximum queue length for normalization
+	MaxQueueWaitSec       = 300.0 // Maximum queue wait time (5 minutes) for normalization
+	MaxServiceTimeSec     = 300.0 // Maximum service time (5 minutes) for normalization
+	MaxTempDeviation      = 10.0  // Maximum temperature deviation for normalization
+	MaxConsecutiveWaits   = 10.0  // Maximum consecutive waits for normalization
 )
 
 // Observe generates the observation vector for an agent.
@@ -99,7 +100,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		z1 = 1
 	}
 
-	// Context (6): walking, boarding_open, in_queue, queue_pos, queue_waited, smoker_level
+	// Context (7): walking, boarding_open, in_queue, queue_pos, queue_waited, smoker_level, consecutive_waits
 	walking := float32(0)
 	if a.Walking.Active {
 		walking = a.Walking.Progress
@@ -120,6 +121,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		queueWaited = util.Clamp01(e.QueueWaitedSec(a) / MaxQueueWaitSec)
 	}
 	smokerLevel := a.Profile.SmokerLevel
+	consecutiveWaitsNorm := util.Clamp01(float32(a.ConsecutiveWaits) / MaxConsecutiveWaits)
 
 	// Buffer (4): time_buffer, local_occupancy, current_temp, comfort_deviation
 	distToGate := e.distance(a.PosNode, a.GateNode)
@@ -180,13 +182,14 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		stageNorm,
 		timeLeft,
 		zOut, z0, z1,
-		// Context (6)
+		// Context (7)
 		walking,
 		boardingOpen,
 		inQueue,
 		queuePos,
 		queueWaited,
 		smokerLevel,
+		consecutiveWaitsNorm,
 		// Buffer + Thermal (4)
 		bufferNorm,
 		localOcc,

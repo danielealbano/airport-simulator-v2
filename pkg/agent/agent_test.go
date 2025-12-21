@@ -181,11 +181,44 @@ func TestLegalActions_EarlyPhase(t *testing.T) {
 	if !legal[ActCheckin] {
 		t.Error("checkin should be legal when at checkin stage in landside")
 	}
-	if !legal[ActWait] {
-		t.Error("wait should be legal")
+	if legal[ActWait] {
+		t.Error("wait should NOT be legal in early phases (Checkin/Security)")
 	}
 	if legal[ActFood_0] {
 		t.Error("food_0 should not be legal in early phase")
+	}
+}
+
+func TestLegalActions_WaitOnlyInLatePhases(t *testing.T) {
+	a := &Agent{Zone: airport.ZoneAirside, Stage: StageToGate}
+
+	// Wait NOT legal in Checkin phase
+	checker := &LegalActionsChecker{Phase: PhaseCheckin}
+	legal := LegalActions(a, checker)
+	if legal[ActWait] {
+		t.Error("wait should NOT be legal in PhaseCheckin")
+	}
+
+	// Wait NOT legal in Security phase
+	checker = &LegalActionsChecker{Phase: PhaseSecurity}
+	legal = LegalActions(a, checker)
+	if legal[ActWait] {
+		t.Error("wait should NOT be legal in PhaseSecurity")
+	}
+
+	// Wait IS legal in Gate phase (early return before POI checks)
+	checker = &LegalActionsChecker{Phase: PhaseGate}
+	legal = LegalActions(a, checker)
+	if !legal[ActWait] {
+		t.Error("wait SHOULD be legal in PhaseGate")
+	}
+
+	// Wait IS legal in Full phase (need airport for POI checks)
+	ap := airport.Generate(airport.DefaultGenerateCfg())
+	checker = &LegalActionsChecker{Phase: PhaseFull, Airport: ap}
+	legal = LegalActions(a, checker)
+	if !legal[ActWait] {
+		t.Error("wait SHOULD be legal in PhaseFull")
 	}
 }
 
@@ -405,6 +438,83 @@ func TestLegalActions_StageActions(t *testing.T) {
 	if legal[ActBoard] {
 		t.Error("ActBoard should not be legal with critical need")
 	}
+}
+
+func TestLegalActions_PhaseRestrictions(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+
+	t.Run("PhaseCheckin forbids SecurityEntry and Board", func(t *testing.T) {
+		// Agent at security stage should not be able to proceed in checkin phase
+		a := &Agent{Zone: airport.ZoneLandside, Stage: StageToSecurity}
+		checker := &LegalActionsChecker{Airport: ap, Phase: PhaseCheckin}
+		legal := LegalActions(a, checker)
+
+		if legal[ActSecurityEntry] {
+			t.Error("ActSecurityEntry should not be legal in PhaseCheckin")
+		}
+
+		// Agent at gate stage should not be able to board in checkin phase
+		a.Zone = airport.ZoneAirside
+		a.Stage = StageToGate
+		checker.IsBoardingOpen = true
+		legal = LegalActions(a, checker)
+
+		if legal[ActBoard] {
+			t.Error("ActBoard should not be legal in PhaseCheckin")
+		}
+	})
+
+	t.Run("PhaseSecurity forbids Board", func(t *testing.T) {
+		// Security entry should be allowed
+		a := &Agent{Zone: airport.ZoneLandside, Stage: StageToSecurity}
+		checker := &LegalActionsChecker{Airport: ap, Phase: PhaseSecurity}
+		legal := LegalActions(a, checker)
+
+		if !legal[ActSecurityEntry] {
+			t.Error("ActSecurityEntry should be legal in PhaseSecurity")
+		}
+
+		// Board should not be allowed
+		a.Zone = airport.ZoneAirside
+		a.Stage = StageToGate
+		checker.IsBoardingOpen = true
+		legal = LegalActions(a, checker)
+
+		if legal[ActBoard] {
+			t.Error("ActBoard should not be legal in PhaseSecurity")
+		}
+	})
+
+	t.Run("PhaseGate allows Board with critical needs", func(t *testing.T) {
+		a := &Agent{Zone: airport.ZoneAirside, Stage: StageToGate}
+		a.Needs.Hunger = 1.0 // Critical need
+		checker := &LegalActionsChecker{Airport: ap, Phase: PhaseGate, IsBoardingOpen: true}
+		legal := LegalActions(a, checker)
+
+		if !legal[ActBoard] {
+			t.Error("ActBoard should be legal in PhaseGate even with critical needs")
+		}
+	})
+
+	t.Run("PhaseFull blocks Board with critical needs", func(t *testing.T) {
+		a := &Agent{Zone: airport.ZoneAirside, Stage: StageToGate}
+		a.Needs.Hunger = 1.0 // Critical need
+		checker := &LegalActionsChecker{Airport: ap, Phase: PhaseFull, IsBoardingOpen: true}
+		legal := LegalActions(a, checker)
+
+		if legal[ActBoard] {
+			t.Error("ActBoard should not be legal in PhaseFull with critical needs")
+		}
+
+		// Without critical need, should be allowed
+		a.Needs.Hunger = 0.5
+		legal = LegalActions(a, checker)
+
+		if !legal[ActBoard] {
+			t.Error("ActBoard should be legal in PhaseFull without critical needs")
+		}
+	})
 }
 
 func TestAction_IsChoiceAction(t *testing.T) {

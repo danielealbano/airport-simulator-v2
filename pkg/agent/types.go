@@ -285,6 +285,9 @@ type Agent struct {
 	QueueTickCounter int // Ticks since last queue decision point
 	InQueueNode      int // Node ID of current queue (-1 if not in queue)
 
+	// Consecutive wait tracking (for penalty in Gate/Full phases)
+	ConsecutiveWaits int // Number of consecutive wait actions
+
 	// Intended destination for continuous waypoint decisions
 	// Preserved across decision points to enable path continuation
 	IntendedDestination int     // Target node agent is walking toward (-1 if none)

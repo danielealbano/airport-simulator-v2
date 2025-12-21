@@ -54,6 +54,12 @@ func TestEnvTick(t *testing.T) {
 }
 
 func TestEnvFlightMissed(t *testing.T) {
+	// NOTE: Flight miss detection is now handled by the training loop's
+	// finalizeEpisode() at episode end, not during simulation ticks.
+	// This change allows uniform phase-goal-based miss penalties.
+	// The old checkFlightMissed() function in Env is now disabled.
+	//
+	// This test verifies that agents are NOT marked as missed during ticks.
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 	rewCfg := config.DefaultRewardCfg()
@@ -63,14 +69,15 @@ func TestEnvFlightMissed(t *testing.T) {
 	// Get actual departure time
 	departTime := env.Agents[0].DepartAtSec
 
-	// Tick past departure
+	// Tick past departure - should NOT mark as missed (handled by training loop)
 	env.Tick(departTime+10, needsCfg, rewCfg)
 
-	if !env.Agents[0].Missed {
-		t.Error("agent should have missed flight")
+	// Agent should NOT be marked missed during ticks
+	if env.Agents[0].Missed {
+		t.Error("agent should NOT be marked missed during ticks (handled by training loop)")
 	}
-	if !env.Agents[0].Done {
-		t.Error("agent should be done")
+	if env.Agents[0].Done {
+		t.Error("agent should NOT be marked done during ticks (handled by training loop)")
 	}
 }
 
@@ -381,21 +388,21 @@ func TestObserve(t *testing.T) {
 }
 
 func TestObsSize(t *testing.T) {
-	// ObsSize = SelfDim (36) + ActionCount (30) * ActionDim (8) = 276
+	// ObsSize = SelfDim (37) + ActionCount (30) * ActionDim (8) = 277
 	expected := SelfDim + agent.ActionCount*ActionDim
 	if ObsSize != expected {
 		t.Errorf("ObsSize should be %d, got %d", expected, ObsSize)
 	}
 
-	// Verify dimensions (updated for thermal + visibility features)
-	if SelfDim != 36 {
-		t.Errorf("SelfDim should be 36, got %d", SelfDim)
+	// Verify dimensions (includes consecutive waits for wait penalty awareness)
+	if SelfDim != 37 {
+		t.Errorf("SelfDim should be 37, got %d", SelfDim)
 	}
 	if ActionDim != 8 {
 		t.Errorf("ActionDim should be 8, got %d", ActionDim)
 	}
-	if ObsSize != 276 {
-		t.Errorf("ObsSize should be 276, got %d", ObsSize)
+	if ObsSize != 277 {
+		t.Errorf("ObsSize should be 277, got %d", ObsSize)
 	}
 }
 
@@ -450,6 +457,9 @@ func TestUrgencySystem_AccumulatesUrgency(t *testing.T) {
 	env := NewEnv(ap, 1, 42, 60*60, false, rewCfg)
 	needsCfg := config.DefaultNeedsCfg()
 
+	// Urgency only updates in PhaseFull
+	env.Phase = agent.PhaseFull
+
 	a := &env.Agents[0]
 	a.Arrived = true
 
@@ -471,6 +481,9 @@ func TestUrgencySystem_ResetsWhenBelowThreshold(t *testing.T) {
 	rewCfg := config.DefaultRewardCfg()
 	env := NewEnv(ap, 1, 42, 60*60, false, rewCfg)
 	needsCfg := config.DefaultNeedsCfg()
+
+	// Urgency only updates in PhaseFull
+	env.Phase = agent.PhaseFull
 
 	a := &env.Agents[0]
 	a.Arrived = true
@@ -524,6 +537,10 @@ func TestUrgencySystem_ControlTraitsAffectRate(t *testing.T) {
 	// Create two environments with different control traits
 	env1 := NewEnv(ap, 1, 42, 60*60, false, rewCfg)
 	env2 := NewEnv(ap, 1, 43, 60*60, false, rewCfg)
+
+	// Urgency only updates in PhaseFull
+	env1.Phase = agent.PhaseFull
+	env2.Phase = agent.PhaseFull
 
 	a1 := &env1.Agents[0]
 	a2 := &env2.Agents[0]
@@ -1066,4 +1083,49 @@ func TestWalking_ClearsIntendedDestinationOnArrival(t *testing.T) {
 	if a.IntendedDestination != -1 {
 		t.Errorf("IntendedDestination should be -1 after arrival, got %d", a.IntendedDestination)
 	}
+}
+
+func TestUrgency_DisabledOutsideFullPhase(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	result := airport.GenerateWithGrid(cfg)
+	ap := result.Airport
+
+	rewCfg := config.DefaultRewardCfg()
+	env := NewEnv(ap, 1, 12345, 3600, false, rewCfg)
+
+	needsCfg := config.DefaultNeedsCfg()
+	a := &env.Agents[0]
+
+	// Set pee need above urgency threshold
+	a.Needs.Pee = 0.95 // Above UrgencyThreshold (0.85)
+	a.Needs.PeeUrgency = 0
+
+	t.Run("PhaseCheckin does not update urgency", func(t *testing.T) {
+		env.Phase = agent.PhaseCheckin
+		initialUrgency := a.Needs.PeeUrgency
+
+		// Tick multiple times
+		for i := 0; i < 100; i++ {
+			env.Tick(5.0, needsCfg, rewCfg)
+		}
+
+		// Urgency should not have increased
+		if a.Needs.PeeUrgency != initialUrgency {
+			t.Errorf("PeeUrgency should not change in PhaseCheckin, got %f", a.Needs.PeeUrgency)
+		}
+	})
+
+	t.Run("PhaseFull does update urgency", func(t *testing.T) {
+		env.Phase = agent.PhaseFull
+		a.Needs.Pee = 0.95 // Reset need above threshold
+		a.Needs.PeeUrgency = 0
+
+		// Tick a few times
+		env.Tick(5.0, needsCfg, rewCfg)
+
+		// Urgency should have increased
+		if a.Needs.PeeUrgency <= 0 {
+			t.Error("PeeUrgency should increase in PhaseFull when need is above threshold")
+		}
+	})
 }

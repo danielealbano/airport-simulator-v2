@@ -7,4 +7,7 @@ require (
 	github.com/openfluke/loom v0.0.5
 )
 
-require github.com/openfluke/webgpu v0.0.1 // indirect
+require (
+	github.com/born-ml/born v0.7.1 // indirect
+	github.com/openfluke/webgpu v0.0.1 // indirect
+)

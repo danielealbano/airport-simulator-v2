@@ -39,7 +39,8 @@ type Env struct {
 	Stats     *EpisodeStats
 	NowSec    float32
 	MaxDist   float32
-	WalkPath  bool // When true, agents walk through waypoints step-by-step
+	WalkPath  bool                   // When true, agents walk through waypoints step-by-step
+	Phase     agent.CurriculumPhase  // Current curriculum phase (affects urgency incidents)
 	rand      *rand.Rand
 }
 
@@ -251,8 +252,11 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCf
 		}
 	}
 
-	// Update urgency for needs above threshold
-	e.updateUrgency(a, dt, cfg, rewCfg)
+	// Update urgency for needs above threshold (only in full phase)
+	// In curriculum phases, we don't want urgency incidents to confuse the agent
+	if e.Phase == agent.PhaseFull {
+		e.updateUrgency(a, dt, cfg, rewCfg)
+	}
 }
 
 // IncidentType represents the type of involuntary incident.

@@ -15,10 +15,12 @@ func (e *Env) updateTask(a *agent.Agent, dt float32) {
 }
 
 func (e *Env) checkFlightMissed(a *agent.Agent) {
-	if e.NowSec > a.DepartAtSec && !a.Boarded {
-		a.Missed = true
-		a.Done = true
-	}
+	// NOTE: This function is now disabled. Miss penalties are applied uniformly
+	// at episode end by training loop's finalizeEpisode() based on phase goals.
+	// This avoids mid-episode Done marking which would bypass penalty application.
+	//
+	// For gate/full phases, agents who don't board in time will be caught by
+	// finalizeEpisode and receive the miss penalty there.
 }
 
 // StartTask begins a task at the current location.
@@ -32,7 +34,8 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 	a.QueueTickCounter = 0
 
 	// Unified queue handling using node type
-	if targetNode >= 0 {
+	// ActWait should never join queues - it's just waiting in place
+	if targetNode >= 0 && act != agent.ActWait {
 		node := e.Airport.Nodes[targetNode]
 		if node.Type.HasQueue() {
 			// Check capacity for nodes with limits (POIs)
@@ -174,9 +177,9 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 		DurationSec:  duration,
 		QueueWaitSec: queueWaitForTimeline,
 		TargetNode:   targetNodeForTimeline,
-		NeedsAfter:   a.Needs,  // Capture needs after action effects
-		ScoreAfter:   a.Score,  // Capture score after action
-		StageAfter:   a.Stage,  // Capture stage after action (shows progress)
+		NeedsAfter:   a.Needs, // Capture needs after action effects
+		ScoreAfter:   a.Score, // Capture score after action
+		StageAfter:   a.Stage, // Capture stage after action (shows progress)
 	})
 
 	// Clear queue tracking
@@ -186,5 +189,3 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	a.Task = agent.Task{}
 	return stageBonus
 }
-
-

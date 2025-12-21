@@ -59,6 +59,7 @@ type TrainerCfg struct {
 	EpsStart         float64
 	EpsEnd           float64
 	EpsDecayEpisodes int
+	EpsOffset        int // Episode offset for epsilon decay (-1 = use StartEpisode, 0+ = fresh decay start)
 	LearningRate     float64
 	GradientClip     float64
 

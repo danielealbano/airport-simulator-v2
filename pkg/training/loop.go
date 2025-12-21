@@ -94,6 +94,7 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 	// Attach grid and path cache to environment
 	simEnv.Grid = grid
 	simEnv.PathCache = pathCache
+	simEnv.Phase = phase
 
 	// Broadcast airport to visualization
 	if t.VizServer != nil {
@@ -217,7 +218,45 @@ func (t *Trainer) runSimulationLoop(
 		t.handleVizPacing(&lastTickTime)
 	}
 
+	// Episode end finalization: apply miss penalty to agents who didn't reach phase goal
+	missRet := t.finalizeEpisode(simEnv, ap, phase)
+	epReturn += missRet
+
 	return epReturn, epDecisions, episodeLosses
+}
+
+// finalizeEpisode applies miss penalty to agents who didn't reach the phase goal by episode end.
+// This is Option A from the curriculum design: episode end (maxSimSec) as the deadline.
+func (t *Trainer) finalizeEpisode(
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+) float32 {
+	missRet := float32(0)
+	penalty := t.RewardCfg.MissFlightPenalty
+
+	for i := range simEnv.Agents {
+		a := &simEnv.Agents[i]
+		if a.Done {
+			continue // Already done (achieved goal or missed earlier)
+		}
+
+		// Check if phase goal was NOT reached
+		if !phaseGoalReached(a, phase) {
+			a.Missed = true
+			a.Done = true
+			a.Score += penalty
+			missRet += penalty
+
+			// Record terminal transition if there's a pending one
+			if a.HasPending {
+				a.PendingR += penalty
+				t.addTransition(a, simEnv, ap, phase, true)
+			}
+		}
+	}
+
+	return missRet
 }
 
 // RewardScale normalizes rewards before storing in replay buffer.
@@ -309,6 +348,14 @@ func (t *Trainer) handleTaskCompletion(
 				a.PendingR += finalPenalty
 			}
 		}
+
+		// End agent immediately upon reaching phase goal
+		// PhaseCheckin goal: reached StageToSecurity (completed checkin)
+		// PhaseSecurity goal: reached StageToGate (passed security)
+		// PhaseGate/PhaseFull goal: handled by Boarded flag in FinishTask
+		if !a.Done && phaseGoalReached(a, phase) {
+			a.Done = true
+		}
 	}
 
 	doneNow := a.Done
@@ -341,6 +388,22 @@ func getNeedValueForAction(a *agent.Agent, act agent.Action) float32 {
 		return a.Needs.Smoke
 	default:
 		return 0
+	}
+}
+
+// phaseGoalReached checks if the agent has achieved the goal for the current phase.
+// - PhaseCheckin: goal is reaching StageToSecurity (completed checkin)
+// - PhaseSecurity: goal is reaching StageToGate (passed security)
+// - PhaseGate/PhaseFull: goal is boarding (handled via Boarded flag, returns false here)
+func phaseGoalReached(a *agent.Agent, phase agent.CurriculumPhase) bool {
+	switch phase {
+	case agent.PhaseCheckin:
+		return a.Stage >= agent.StageToSecurity
+	case agent.PhaseSecurity:
+		return a.Stage >= agent.StageToGate
+	default:
+		// PhaseGate and PhaseFull: goal is boarding, which sets a.Done in FinishTask
+		return a.Boarded
 	}
 }
 
@@ -383,6 +446,20 @@ func (t *Trainer) handleQueueDecision(
 	if a.HasPending {
 		a.PendingR += penalty
 		t.addTransition(a, simEnv, ap, phase, false)
+	}
+
+	// Track consecutive waits and apply penalty if threshold exceeded
+	if agent.Action(newAct) == agent.ActWait {
+		a.ConsecutiveWaits++
+		if a.ConsecutiveWaits > t.RewardCfg.ConsecutiveWaitThreshold {
+			waitPenalty := t.RewardCfg.WaitPenalty
+			a.Score += waitPenalty
+			if a.HasPending {
+				a.PendingR += waitPenalty
+			}
+		}
+	} else {
+		a.ConsecutiveWaits = 0
 	}
 
 	// Start new task
@@ -436,6 +513,21 @@ func (t *Trainer) handleIdleDecision(
 			agent.Action(act).String(), targetNode, a.PosNode))
 	}
 
+	// Track consecutive waits and apply penalty if threshold exceeded
+	if agent.Action(act) == agent.ActWait {
+		a.ConsecutiveWaits++
+		if a.ConsecutiveWaits > t.RewardCfg.ConsecutiveWaitThreshold {
+			penalty := t.RewardCfg.WaitPenalty
+			a.Score += penalty
+			if a.HasPending {
+				a.PendingR += penalty
+			}
+		}
+	} else {
+		// Reset consecutive wait counter when any other action is chosen
+		a.ConsecutiveWaits = 0
+	}
+
 	// Record transition for every decision point (including continuations)
 	// This ensures the model learns the value of each state-action pair
 	if a.HasPending {
@@ -463,6 +555,13 @@ func (t *Trainer) startNewTask(
 		simEnv.StartWalkingWithPending(a, targetNode, act)
 	} else {
 		// Ground action or already at target: start task immediately
+		// Clear intended destination since agent is no longer walking toward it
+		// This prevents stale IntendedDestination from causing false "destination changed" penalties
+		a.IntendedDestination = -1
+		a.IntendedAction = agent.ActNone
+		a.IntendedDistance = 0
+		a.IntendedQueueLen = 0
+
 		// If task fails (e.g., queue full), fall back to waiting
 		if !simEnv.StartTask(a, act, targetNode) {
 			a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ %s@%d FAILED (queue full?) → fallback to WAIT", act.String(), targetNode))
@@ -609,11 +708,23 @@ func (t *Trainer) generateAirport(totalEp int) (*airport.Airport, *airport.Grid,
 }
 
 // calculateEpsilon computes epsilon for exploration.
+// Uses EpsOffset to control where epsilon decay starts:
+//   - EpsOffset == -1: use totalEp as-is (legacy behavior, continues from checkpoint)
+//   - EpsOffset >= 0: epsilon decays from this offset (0 = fresh start for new phase)
 func (t *Trainer) calculateEpsilon(totalEp int) float32 {
-	if totalEp >= t.TrainCfg.EpsDecayEpisodes {
+	effectiveEp := totalEp
+	if t.TrainCfg.EpsOffset >= 0 {
+		// Fresh decay: subtract StartEpisode and add offset
+		effectiveEp = totalEp - t.StartEpisode + t.TrainCfg.EpsOffset
+		if effectiveEp < 0 {
+			effectiveEp = 0
+		}
+	}
+
+	if effectiveEp >= t.TrainCfg.EpsDecayEpisodes {
 		return float32(t.TrainCfg.EpsEnd)
 	}
-	progress := float32(totalEp) / float32(maxInt(1, t.TrainCfg.EpsDecayEpisodes))
+	progress := float32(effectiveEp) / float32(maxInt(1, t.TrainCfg.EpsDecayEpisodes))
 	return float32(t.TrainCfg.EpsStart)*(1-progress) + float32(t.TrainCfg.EpsEnd)*progress
 }
 

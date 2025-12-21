@@ -25,11 +25,9 @@ func criticalPenalty(needValue, threshold, penalty float32) float32 {
 }
 
 // RewardTick computes the per-tick reward for an agent.
+// Note: Miss penalties are now applied at episode end by finalizeEpisode(),
+// not here. The old per-tick miss penalty check has been removed.
 func (e *Env) RewardTick(a *agent.Agent, cfg config.RewardCfg, dt float32, phase agent.CurriculumPhase) float32 {
-	if a.Done && a.Missed {
-		return cfg.MissFlightPenalty
-	}
-
 	r := float32(0)
 	r -= cfg.TimePenaltyPerSec * dt
 

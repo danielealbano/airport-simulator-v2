@@ -42,7 +42,7 @@ export function InfoPanel({ state }: InfoPanelProps) {
         <div className="space-y-1">
           <Stat label="Episode" value={metrics ? `${metrics.episode}/${metrics.totalEpisodes}` : '-'} />
           <Stat label="Epsilon" value={metrics?.epsilon?.toFixed(3) ?? '-'} />
-          <Stat label="Return / Loss" value={metrics ? `${metrics.episodeReturn?.toFixed(1) ?? '-'} / ${metrics.avgLoss?.toFixed(4) ?? '-'}` : '-'} />
+          <Stat label="Return/Loss" value={metrics ? `${metrics.episodeReturn?.toFixed(1) ?? '-'} / ${metrics.avgLoss?.toFixed(4) ?? '-'}` : '-'} />
         </div>
         {metrics && (
           <div className="mt-2">

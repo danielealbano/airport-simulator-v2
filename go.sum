@@ -1,3 +1,5 @@
+github.com/born-ml/born v0.7.1 h1:L+Cc8qaiCGqVZbFIzIdn09r0ElHsK4Uy1p0WjcMIHzo=
+github.com/born-ml/born v0.7.1/go.mod h1:+A7FrZk6JzqZ995CYBzfyHdbmFVqbtfFTbn3lj/+eEY=
 github.com/gorilla/websocket v1.5.3 h1:saDtZ6Pbx/0u+bgYQ3q96pZgCzfhKXGPqt7kZ72aNNg=
 github.com/gorilla/websocket v1.5.3/go.mod h1:YR8l580nyteQvAITg2hZ9XVh4b55+EU/adAjf1fMHhE=
 github.com/openfluke/loom v0.0.5 h1:UsDkiYo+mUGuzdthduZZDkdvDzGt/xO9Vrl0FDxlPmo=

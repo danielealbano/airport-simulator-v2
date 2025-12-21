@@ -40,6 +40,7 @@ func main() {
 		epsStart         = flag.Float64("eps-start", 0.7, "epsilon start")
 		epsEnd           = flag.Float64("eps-end", 0.05, "epsilon end")
 		epsDecayEpisodes = flag.Int("eps-decay-episodes", 150, "epsilon decay episodes")
+		epsOffset        = flag.Int("eps-offset", -1, "episode offset for epsilon decay (-1 = use checkpoint episode, 0 = fresh start)")
 
 		lr       = flag.Float64("lr", 0.0008, "learning rate")
 		gradClip = flag.Float64("grad-clip", 1.0, "gradient clip")
@@ -137,6 +138,7 @@ func main() {
 		EpsStart:         *epsStart,
 		EpsEnd:           *epsEnd,
 		EpsDecayEpisodes: *epsDecayEpisodes,
+		EpsOffset:        *epsOffset,
 		LearningRate:     *lr,
 		GradientClip:     *gradClip,
 		SaveEvery:        *saveEvery,
