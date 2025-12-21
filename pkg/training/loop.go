@@ -64,8 +64,8 @@ func (t *Trainer) Run(episodes int, phase agent.CurriculumPhase) {
 	for ep := 1; ep <= episodes; ep++ {
 		result := t.runEpisode(ep, phase)
 
-		fmt.Printf("ep=%d (total=%d) return=%.3f decisions=%d replay=%d eps=%.3f avgLoss=%.6f\n",
-			ep, result.Episode, result.Return, result.Decisions, result.ReplaySize, result.Epsilon, result.AvgLoss)
+		fmt.Printf("ep=%d (total=%d) return=%.3f decisions=%d replay=%d eps=%.3f avgLoss=%.6f duration=%.1fs\n",
+			ep, result.Episode, result.Return, result.Decisions, result.ReplaySize, result.Epsilon, result.AvgLoss, result.Duration)
 
 		// Save checkpoint
 		if t.TrainCfg.SaveEvery > 0 && ep%t.TrainCfg.SaveEvery == 0 {
@@ -76,6 +76,7 @@ func (t *Trainer) Run(episodes int, phase agent.CurriculumPhase) {
 
 // runEpisode executes a single training episode.
 func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult {
+	episodeStart := time.Now()
 	totalEp := t.StartEpisode + ep
 
 	// Reset tick accumulator for new episode
@@ -122,6 +123,7 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 		Epsilon:    eps,
 		AvgLoss:    computeAvgLoss(episodeLosses),
 		TrainSteps: t.GlobalTrainSteps,
+		Duration:   time.Since(episodeStart).Seconds(),
 	}
 }
 
@@ -391,6 +393,8 @@ func (t *Trainer) handleQueueDecision(
 }
 
 // handleIdleDecision makes a decision for an idle agent.
+// Records a transition for every decision point (including intermediate waypoints)
+// so the model learns the value of continuing toward a destination from each state.
 func (t *Trainer) handleIdleDecision(
 	a *agent.Agent,
 	simEnv *env.Env,
@@ -404,8 +408,39 @@ func (t *Trainer) handleIdleDecision(
 
 	qvals := t.QNet.Forward(obs)
 	act := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
+	targetNode := simEnv.ChooseTargetForAction(a, agent.Action(act))
 
-	a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: chose %s (at node %d)", agent.Action(act).String(), a.PosNode))
+	// Check if destination changed (for penalty and logging)
+	destinationChanged := a.IntendedDestination != -1 &&
+		a.IntendedDestination != targetNode
+
+	if destinationChanged {
+		a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: changed to %s → node %d (at node %d)",
+			agent.Action(act).String(), targetNode, a.PosNode))
+		// Apply action change penalty
+		penalty := t.RewardCfg.ActionChangePenalty
+		a.Score += penalty
+		if a.HasPending {
+			a.PendingR += penalty
+		}
+	} else {
+		// Apply continuation bonus when maintaining same destination
+		if a.IntendedDestination != -1 && targetNode != a.PosNode {
+			bonus := t.RewardCfg.ContinuationBonus
+			a.Score += bonus
+			if a.HasPending {
+				a.PendingR += bonus
+			}
+		}
+		a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: %s → node %d (at node %d)",
+			agent.Action(act).String(), targetNode, a.PosNode))
+	}
+
+	// Record transition for every decision point (including continuations)
+	// This ensures the model learns the value of each state-action pair
+	if a.HasPending {
+		t.addTransition(a, simEnv, ap, phase, false)
+	}
 
 	t.startNewTask(a, simEnv, ap, agent.Action(act), obs, legal)
 	t.GlobalDecisions++

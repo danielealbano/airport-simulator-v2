@@ -76,5 +76,6 @@ type EpisodeResult struct {
 	Epsilon    float32
 	AvgLoss    float32
 	TrainSteps int
+	Duration   float64 // Episode duration in seconds
 }
 

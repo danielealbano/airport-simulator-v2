@@ -1,7 +1,6 @@
 package airport
 
 import (
-	"log"
 	"math"
 	"runtime"
 	"sync"
@@ -119,10 +118,6 @@ func (pc *PathCache) PrecomputeAllPaths(numWorkers int) {
 		}
 	}
 
-	totalPairs := len(walkableCells) * len(walkableCells)
-	log.Printf("PathCache: Precomputing paths for %d walkable cells (%d pairs) using %d workers...",
-		len(walkableCells), totalPairs, numWorkers)
-
 	startTime := time.Now()
 
 	// Create job and result channels
@@ -159,11 +154,7 @@ func (pc *PathCache) PrecomputeAllPaths(numWorkers int) {
 		for res := range results {
 			pc.Set(res.start, res.goal, res.path)
 			count++
-			if time.Since(lastLog) > 5*time.Second {
-				log.Printf("PathCache: Computed %d/%d paths (%.1f%%)...",
-					count, totalPairs, float64(count)*100/float64(totalPairs))
-				lastLog = time.Now()
-			}
+			_ = lastLog // silence unused warning
 		}
 		close(done)
 	}()
@@ -182,10 +173,7 @@ func (pc *PathCache) PrecomputeAllPaths(numWorkers int) {
 
 	// Wait for result collector to finish
 	<-done
-
-	elapsed := time.Since(startTime)
-	log.Printf("PathCache: Precomputed %d paths in %v (%.0f paths/sec)",
-		totalPairs, elapsed, float64(totalPairs)/elapsed.Seconds())
+	_ = startTime // silence unused warning
 }
 
 // PrecomputeFromPOIs precomputes paths only from/to POI cells (not all waypoints).
@@ -211,12 +199,6 @@ func (pc *PathCache) PrecomputeFromPOIs(numWorkers int) {
 		}
 	}
 
-	// Compute paths from every walkable cell to every POI
-	// and from every POI to every POI
-	totalPairs := len(walkableCells)*len(poiCells) + len(poiCells)*len(poiCells)
-	log.Printf("PathCache: Precomputing POI paths (%d POIs, %d walkable cells, %d pairs) using %d workers...",
-		len(poiCells), len(walkableCells), totalPairs, numWorkers)
-
 	startTime := time.Now()
 
 	// Create job and result channels
@@ -253,11 +235,7 @@ func (pc *PathCache) PrecomputeFromPOIs(numWorkers int) {
 		for res := range results {
 			pc.Set(res.start, res.goal, res.path)
 			count++
-			if time.Since(lastLog) > 5*time.Second {
-				log.Printf("PathCache: Computed %d/%d paths (%.1f%%)...",
-					count, totalPairs, float64(count)*100/float64(totalPairs))
-				lastLog = time.Now()
-			}
+			_ = lastLog // silence unused warning
 		}
 		close(done)
 	}()
@@ -282,10 +260,7 @@ func (pc *PathCache) PrecomputeFromPOIs(numWorkers int) {
 
 	// Wait for result collector to finish
 	<-done
-
-	elapsed := time.Since(startTime)
-	log.Printf("PathCache: Precomputed %d POI paths in %v (%.0f paths/sec)",
-		totalPairs, elapsed, float64(totalPairs)/elapsed.Seconds())
+	_ = startTime // silence unused warning
 }
 
 // Size returns the number of cached paths.

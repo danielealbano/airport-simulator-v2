@@ -847,3 +847,223 @@ func TestFinishTask_Board_CompletesJourney(t *testing.T) {
 		t.Error("should receive stage bonus for completing boarding")
 	}
 }
+
+// Continuous Waypoint Decision Tests
+
+func TestWalking_StopsAtWaypoint(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	result := airport.GenerateWithGrid(cfg)
+	ap := result.Airport
+	grid := result.Grid
+	pathCache := airport.NewPathCache(grid)
+
+	env := NewEnv(ap, 1, 42, 60*60, true, config.DefaultRewardCfg())
+	env.Grid = grid
+	env.PathCache = pathCache
+
+	a := &env.Agents[0]
+
+	// Find a path that's at least 3 cells long
+	target := a.CheckinNode
+	env.StartWalkingWithPending(a, target, agent.ActCheckin)
+
+	if !a.Walking.Active {
+		t.Fatal("walking should be active")
+	}
+	if len(a.Walking.Path) < 3 {
+		t.Skip("path too short to test waypoint stopping")
+	}
+
+	// Check IntendedDestination is set
+	if a.IntendedDestination != target {
+		t.Errorf("IntendedDestination should be %d, got %d", target, a.IntendedDestination)
+	}
+
+	startNode := a.PosNode
+	firstWaypoint := a.Walking.Path[1]
+
+	// Walk until we reach the first waypoint
+	needsCfg := config.DefaultNeedsCfg()
+	rewCfg := config.DefaultRewardCfg()
+	for i := 0; i < 1000; i++ {
+		env.Tick(0.1, needsCfg, rewCfg)
+		if a.PosNode == firstWaypoint {
+			break
+		}
+	}
+
+	// Agent should have stopped at waypoint (walking inactive)
+	if a.Walking.Active {
+		t.Error("walking should be inactive at intermediate waypoint")
+	}
+	if a.PosNode != firstWaypoint {
+		t.Errorf("agent should be at first waypoint %d, got %d", firstWaypoint, a.PosNode)
+	}
+	if a.PosNode == startNode {
+		t.Error("agent should have moved from start position")
+	}
+
+	// IntendedDestination should still be set
+	if a.IntendedDestination != target {
+		t.Errorf("IntendedDestination should still be %d, got %d", target, a.IntendedDestination)
+	}
+}
+
+func TestWalking_ContinueToSameDestination(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	result := airport.GenerateWithGrid(cfg)
+	ap := result.Airport
+	grid := result.Grid
+	pathCache := airport.NewPathCache(grid)
+
+	env := NewEnv(ap, 1, 42, 60*60, true, config.DefaultRewardCfg())
+	env.Grid = grid
+	env.PathCache = pathCache
+
+	a := &env.Agents[0]
+	target := a.CheckinNode
+
+	// Start walking
+	env.StartWalkingWithPending(a, target, agent.ActCheckin)
+	if !a.Walking.Active || len(a.Walking.Path) < 3 {
+		t.Skip("path too short to test continuation")
+	}
+
+	// Walk to first waypoint
+	needsCfg := config.DefaultNeedsCfg()
+	rewCfg := config.DefaultRewardCfg()
+	for i := 0; i < 1000; i++ {
+		env.Tick(0.1, needsCfg, rewCfg)
+		if !a.Walking.Active {
+			break
+		}
+	}
+
+	// Now at waypoint, IntendedDestination still set
+	posAtWaypoint := a.PosNode
+	if a.IntendedDestination != target {
+		t.Fatalf("IntendedDestination should be %d, got %d", target, a.IntendedDestination)
+	}
+
+	// Continue to same destination - should use continuation path
+	env.StartWalkingWithPending(a, target, agent.ActCheckin)
+
+	if !a.Walking.Active {
+		t.Error("walking should be active after continuation")
+	}
+
+	// Should still be heading to same target
+	if a.IntendedDestination != target {
+		t.Errorf("IntendedDestination should still be %d, got %d", target, a.IntendedDestination)
+	}
+
+	// Should not have moved position yet
+	if a.PosNode != posAtWaypoint {
+		t.Error("position should not change immediately on continuation")
+	}
+}
+
+func TestWalking_ChangeDestination(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	result := airport.GenerateWithGrid(cfg)
+	ap := result.Airport
+	grid := result.Grid
+	pathCache := airport.NewPathCache(grid)
+
+	env := NewEnv(ap, 1, 42, 60*60, true, config.DefaultRewardCfg())
+	env.Grid = grid
+	env.PathCache = pathCache
+
+	a := &env.Agents[0]
+	originalTarget := a.CheckinNode
+
+	// Start walking to check-in
+	env.StartWalkingWithPending(a, originalTarget, agent.ActCheckin)
+	if !a.Walking.Active || len(a.Walking.Path) < 3 {
+		t.Skip("path too short to test destination change")
+	}
+
+	// Walk to first waypoint
+	needsCfg := config.DefaultNeedsCfg()
+	rewCfg := config.DefaultRewardCfg()
+	for i := 0; i < 1000; i++ {
+		env.Tick(0.1, needsCfg, rewCfg)
+		if !a.Walking.Active {
+			break
+		}
+	}
+
+	posAtWaypoint := a.PosNode
+
+	// Now change destination to entrance
+	newTarget := a.EntranceNode
+	if newTarget == originalTarget {
+		t.Skip("need different targets to test destination change")
+	}
+
+	env.StartWalkingWithPending(a, newTarget, agent.ActEnterAirport)
+
+	// IntendedDestination should update to new target
+	if a.IntendedDestination != newTarget {
+		t.Errorf("IntendedDestination should be %d, got %d", newTarget, a.IntendedDestination)
+	}
+
+	// Should start walking again
+	if !a.Walking.Active {
+		t.Error("walking should be active after destination change")
+	}
+
+	// Position should still be at waypoint (walk just started)
+	if a.PosNode != posAtWaypoint {
+		t.Error("position should not change immediately on destination change")
+	}
+}
+
+func TestWalking_ClearsIntendedDestinationOnArrival(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	result := airport.GenerateWithGrid(cfg)
+	ap := result.Airport
+	grid := result.Grid
+	pathCache := airport.NewPathCache(grid)
+
+	env := NewEnv(ap, 1, 42, 60*60, true, config.DefaultRewardCfg())
+	env.Grid = grid
+	env.PathCache = pathCache
+
+	a := &env.Agents[0]
+
+	// Move to adjacent cell to have short path
+	entranceX, entranceY := grid.IDToCell(a.EntranceNode)
+	startNode := grid.CellToID(entranceX+1, entranceY)
+	if !grid.IsWalkable(entranceX+1, entranceY) {
+		startNode = grid.CellToID(entranceX-1, entranceY)
+	}
+	a.PosNode = startNode
+
+	target := a.EntranceNode
+	env.StartWalkingWithPending(a, target, agent.ActEnterAirport)
+
+	if a.IntendedDestination != target {
+		t.Fatalf("IntendedDestination should be %d, got %d", target, a.IntendedDestination)
+	}
+
+	// Walk to final destination
+	needsCfg := config.DefaultNeedsCfg()
+	rewCfg := config.DefaultRewardCfg()
+	for i := 0; i < 1000; i++ {
+		env.Tick(0.1, needsCfg, rewCfg)
+		if a.PosNode == target {
+			break
+		}
+	}
+
+	// Should have arrived at destination
+	if a.PosNode != target {
+		t.Errorf("agent should be at target %d, got %d", target, a.PosNode)
+	}
+
+	// IntendedDestination should be cleared on arrival
+	if a.IntendedDestination != -1 {
+		t.Errorf("IntendedDestination should be -1 after arrival, got %d", a.IntendedDestination)
+	}
+}

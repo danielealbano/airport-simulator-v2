@@ -285,6 +285,13 @@ type Agent struct {
 	QueueTickCounter int // Ticks since last queue decision point
 	InQueueNode      int // Node ID of current queue (-1 if not in queue)
 
+	// Intended destination for continuous waypoint decisions
+	// Preserved across decision points to enable path continuation
+	IntendedDestination int     // Target node agent is walking toward (-1 if none)
+	IntendedAction      Action  // Action to perform when arriving at destination
+	IntendedDistance    float32 // Normalized distance to target when decision was made
+	IntendedQueueLen    float32 // Normalized queue length seen when decision was made
+
 	// For DQN training
 	LastObs    []float32
 	LastAct    Action

@@ -25,7 +25,7 @@ const (
 
 // Observation dimensions
 const (
-	SelfDim   = 36                                    // Dimensions for self entity (+4 for thermal)
+	SelfDim   = 36                                    // Dimensions for self entity (includes intent context)
 	ActionDim = 8                                     // Dimensions per action entity (+1 for visibility level)
 	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 36 + 30*8 = 276
 )
@@ -142,6 +142,18 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	tempDeviationNorm := util.Clamp01((tempDeviation + MaxTempDeviation) / (2 * MaxTempDeviation))
 	thermalDiscomfort := util.Clamp01(util.Abs(tempDeviation) / MaxTempDeviation * a.Profile.ThermalSensitivity)
 
+	// Intent context (4 dims): previous action, stored distance, stored queue len, is_continuing
+	prevActionNorm := float32(0)
+	if a.IntendedAction != agent.ActNone {
+		prevActionNorm = float32(a.IntendedAction) / float32(agent.ActionCount-1)
+	}
+	prevDistNorm := a.IntendedDistance   // Already normalized when stored
+	prevQueueNorm := a.IntendedQueueLen  // Already normalized when stored
+	isContinuing := float32(0)
+	if a.Walking.Active && a.IntendedDestination >= 0 {
+		isContinuing = 1
+	}
+
 	writeSelf([]float32{
 		// Needs (8)
 		hunger,
@@ -175,12 +187,16 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		queuePos,
 		queueWaited,
 		smokerLevel,
-		// Buffer + Thermal (8)
+		// Buffer + Thermal (4)
 		bufferNorm,
 		localOcc,
 		tempDeviationNorm,
 		thermalDiscomfort,
-		0, 0, 0, 0, // padding for future use
+		// Intent context (4)
+		prevActionNorm,
+		prevDistNorm,
+		prevQueueNorm,
+		isContinuing,
 	})
 
 	// === Action candidate entities (30 actions × 8 dims each) ===

@@ -92,24 +92,26 @@ func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float
 		profile := randomProfile(r)
 
 		env.Agents[i] = agent.Agent{
-			ID:           i,
-			Gender:       randomGender(r),
-			Age:          randomAge(r),
-			PosNode:      spawn,
-			Zone:         airport.ZoneOutside,
-			Stage:        agent.StageToEntrance,
-			EntranceNode: entrance,
-			CheckinNode:  checkin,
-			SecEntry:     sec,
-			GateNode:     gateNode,
-			FlightID:     flightID,
-			DepartAtSec:  departAt,
-			ArrivesAtSec: 0, // All agents start at time 0
-			Arrived:      true,
-			Needs:        randomNeeds(r, profile.SmokerLevel),
-			Profile:      profile,
-			InQueueNode:  -1,
-			Score:        startingScore,
+			ID:                  i,
+			Gender:              randomGender(r),
+			Age:                 randomAge(r),
+			PosNode:             spawn,
+			Zone:                airport.ZoneOutside,
+			Stage:               agent.StageToEntrance,
+			EntranceNode:        entrance,
+			CheckinNode:         checkin,
+			SecEntry:            sec,
+			GateNode:            gateNode,
+			FlightID:            flightID,
+			DepartAtSec:         departAt,
+			ArrivesAtSec:        0, // All agents start at time 0
+			Arrived:             true,
+			Needs:               randomNeeds(r, profile.SmokerLevel),
+			Profile:             profile,
+			InQueueNode:         -1,
+			IntendedDestination: -1, // No destination yet
+			IntendedAction:      agent.ActNone,
+			Score:               startingScore,
 		}
 	}
 

@@ -215,6 +215,9 @@ func TestRewardCfgValidate(t *testing.T) {
 		{"zero queue abandon is ok", func(c *RewardCfg) { c.QueueAbandonPOI = 0 }, false},
 		{"negative early gate penalty", func(c *RewardCfg) { c.EarlyGatePenalty = -1 }, true},
 		{"zero early gate penalty is ok", func(c *RewardCfg) { c.EarlyGatePenalty = 0 }, false},
+		{"positive action change penalty", func(c *RewardCfg) { c.ActionChangePenalty = 1 }, true},
+		{"zero action change penalty is ok", func(c *RewardCfg) { c.ActionChangePenalty = 0 }, false},
+		{"negative action change penalty is ok", func(c *RewardCfg) { c.ActionChangePenalty = -0.05 }, false},
 	}
 
 	for _, tt := range tests {

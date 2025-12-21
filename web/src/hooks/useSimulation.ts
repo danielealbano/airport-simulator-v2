@@ -153,9 +153,10 @@ export function useSimulation(options: UseSimulationOptions = {}) {
             break;
           case 'episode':
             // Episode completed - clear accumulated debug logs for new episode
+            // Keep only last 10 episodes to reduce RAM consumption
             setSimState((prev) => ({
               ...prev,
-              episodes: [...prev.episodes.slice(-99), msg.data],
+              episodes: [...prev.episodes.slice(-9), msg.data],
               debugLogs: new Map(), // Reset for new episode
             }));
             break;

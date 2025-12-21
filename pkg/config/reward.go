@@ -63,6 +63,12 @@ type RewardCfg struct {
 	IncidentPeePenalty      float32 // Penalty for pee accident
 	IncidentPooPenalty      float32 // Penalty for poo accident
 	IncidentCollapsePenalty float32 // Penalty for exhaustion collapse
+
+	// Action change penalty (discourages erratic behavior)
+	ActionChangePenalty float32 // Penalty for changing action/destination mid-journey
+
+	// Continuation bonus (rewards commitment to a plan)
+	ContinuationBonus float32 // Bonus for each decision that maintains the same destination
 }
 
 // DefaultRewardCfg returns sensible default reward configuration.
@@ -92,10 +98,10 @@ func DefaultRewardCfg() RewardCfg {
 		CriticalThreshold:   0.85,
 		CriticalPenaltyBase: 0.25, // Reduced from 0.5 - prevent catastrophic penalties
 
-		StageBonusEntrance: 5.0,    // Entering airport
-		StageBonusCheckin:  15.0,   // Completed check-in
-		StageBonusSecurity: 20.0,   // Passed security (hardest stage)
-		StageBonusGate:     30.0,   // Final boarding - biggest reward
+		StageBonusEntrance: 10.0,   // Entering airport
+		StageBonusCheckin:  50.0,   // Completed check-in
+		StageBonusSecurity: 75.0,   // Passed security (hardest stage)
+		StageBonusGate:     100.0,  // Final boarding - biggest reward
 		MissFlightPenalty:  -200.0, // Massive penalty for missing flight
 
 		QueueAbandonPOI:     -2.0, // Significant penalty for POI queues
@@ -118,6 +124,10 @@ func DefaultRewardCfg() RewardCfg {
 		IncidentPeePenalty:      -100.0, // Severe penalty for pee accident
 		IncidentPooPenalty:      -100.0, // Severe penalty for poo accident
 		IncidentCollapsePenalty: -100.0, // Severe penalty for exhaustion collapse
+
+		ActionChangePenalty: -2.0, // Significant penalty for changing action/destination
+
+		ContinuationBonus: 0.1, // Small reward for maintaining same destination
 	}
 }
 
@@ -225,6 +235,16 @@ func (c RewardCfg) Validate() error {
 	}
 	if c.IncidentCollapsePenalty > 0 {
 		return errors.New("IncidentCollapsePenalty must be non-positive")
+	}
+
+	// Action change penalty should be negative or zero
+	if c.ActionChangePenalty > 0 {
+		return errors.New("ActionChangePenalty must be non-positive")
+	}
+
+	// Continuation bonus should be non-negative
+	if c.ContinuationBonus < 0 {
+		return errors.New("ContinuationBonus must be non-negative")
 	}
 
 	return nil

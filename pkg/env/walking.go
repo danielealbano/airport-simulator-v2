@@ -6,12 +6,37 @@ import (
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/airport"
+	"github.com/danielealbano/airport-simulator/pkg/util"
 )
 
 // StartWalkingWithPending begins walking to a destination with a pending action to execute on arrival.
 // The task (and queue join) is deferred until the agent physically arrives at the destination.
-// In grid mode, walks one hop at a time (agent decides at each waypoint).
+// In grid mode, walks one cell at a time (agent can reconsider at each waypoint).
 func (e *Env) StartWalkingWithPending(a *agent.Agent, toNode int, act agent.Action) {
+	// Check if continuing to same destination (agent chose same action again)
+	if a.IntendedDestination == toNode && toNode != -1 && toNode != a.PosNode {
+		// Same destination - continue walking without re-pathfinding
+		e.continueWalking(a, toNode, act)
+		return
+	}
+
+	// New destination - compute fresh path
+	a.IntendedDestination = toNode
+	a.IntendedAction = act
+
+	// Capture intent context: distance and queue length when decision was made
+	d := e.distance(a.PosNode, toNode)
+	if math.IsInf(float64(d), 1) {
+		d = e.MaxDist
+	}
+	a.IntendedDistance = util.Clamp01(d / e.MaxDist)
+
+	queueLen := float32(0)
+	if toNode >= 0 {
+		queueLen = float32(e.Queues.Occupancy(toNode))
+	}
+	a.IntendedQueueLen = util.Clamp01(queueLen / MaxQueueLenNorm)
+
 	e.StartWalking(a, toNode)
 	if a.Walking.Active {
 		a.Walking.PendingAction = act
@@ -27,7 +52,76 @@ func (e *Env) StartWalkingWithPending(a *agent.Agent, toNode int, act agent.Acti
 		a.LogDebug(e.NowSec, fmt.Sprintf("walk started: %s → node %d (dist %.1fm)", act.String(), toNode, a.Walking.TotalDist))
 	} else {
 		a.LogDebug(e.NowSec, fmt.Sprintf("walk FAILED to start: %s → node %d (unreachable/no path)", act.String(), toNode))
+		// Clear intended destination and context on failure
+		a.IntendedDestination = -1
+		a.IntendedAction = agent.ActNone
+		a.IntendedDistance = 0
+		a.IntendedQueueLen = 0
 	}
+}
+
+// continueWalking resumes walking to the same destination from current position.
+// Used when agent chooses the same action/destination at a waypoint decision point.
+func (e *Env) continueWalking(a *agent.Agent, toNode int, act agent.Action) {
+	// Already at destination?
+	if a.PosNode == toNode {
+		return
+	}
+
+	// Get path from current position to destination
+	var path []int
+	var totalDist float32
+
+	if e.PathCache != nil {
+		path = e.PathCache.GetOrCompute(a.PosNode, toNode)
+		if path == nil || len(path) < 1 {
+			a.LogDebug(e.NowSec, fmt.Sprintf("continue walk FAILED: no path from %d to %d", a.PosNode, toNode))
+			a.IntendedDestination = -1
+			a.IntendedAction = agent.ActNone
+			a.IntendedDistance = 0
+			a.IntendedQueueLen = 0
+			return
+		}
+		totalDist = e.PathCache.Distance(a.PosNode, toNode)
+	} else if e.Grid != nil {
+		totalDist = e.Grid.ManhattanDistance(a.PosNode, toNode)
+		path = nil // Will use direct mode
+	} else {
+		totalDist = e.Airport.Distance(a.PosNode, toNode)
+		if math.IsInf(float64(totalDist), 1) {
+			return
+		}
+	}
+
+	if path != nil && len(path) > 1 {
+		// Path mode: walk one segment at a time
+		segLen := e.segmentDist(path[0], path[1])
+		a.Walking = agent.WalkState{
+			Active:        true,
+			Path:          path,
+			PathIdx:       0,
+			FromNode:      path[0],
+			ToNode:        path[1],
+			Progress:      0,
+			TotalDist:     totalDist,
+			SegmentLen:    segLen,
+			PendingAction: act,
+			PendingTarget: toNode,
+		}
+	} else {
+		// Direct mode
+		a.Walking = agent.WalkState{
+			Active:        true,
+			FromNode:      a.PosNode,
+			ToNode:        toNode,
+			Progress:      0,
+			TotalDist:     totalDist,
+			PendingAction: act,
+			PendingTarget: toNode,
+		}
+	}
+
+	a.LogDebug(e.NowSec, fmt.Sprintf("walk continued: %s → node %d (remaining %.1fm)", act.String(), toNode, totalDist))
 }
 
 // StartWalking begins walking to a destination.
@@ -120,13 +214,8 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 			a.Walking.Progress = 1.0
 		}
 
-		// Move to next segment when current is done
-		for a.Walking.Progress >= 1.0 && a.Walking.PathIdx < len(a.Walking.Path)-1 {
-			// Calculate overflow distance before moving to next segment
-			overflowProgress := a.Walking.Progress - 1.0
-			oldSegmentLen := a.Walking.SegmentLen
-			overflowDist := overflowProgress * oldSegmentLen
-
+		// Check if we've completed the current segment
+		if a.Walking.Progress >= 1.0 {
 			// Arrived at next node in path
 			nextNode := a.Walking.Path[a.Walking.PathIdx+1]
 			destZone := e.Airport.Nodes[nextNode].Zone
@@ -143,28 +232,19 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 
 			// Check if we've reached the final destination
 			if a.Walking.PathIdx >= len(a.Walking.Path)-1 {
-				e.finishWalking(a, true) // Arrived, trigger pending task
+				e.finishWalking(a, true) // Arrived at final destination, trigger pending task
 				return
 			}
 
-			// Setup next segment
-			fromNode := a.Walking.Path[a.Walking.PathIdx]
-			toNode := a.Walking.Path[a.Walking.PathIdx+1]
-			a.Walking.FromNode = fromNode
-			a.Walking.ToNode = toNode
-			a.Walking.SegmentLen = e.segmentDist(fromNode, toNode)
-
-			// Convert overflow distance to progress on new segment
-			if a.Walking.SegmentLen > 0 {
-				a.Walking.Progress = overflowDist / a.Walking.SegmentLen
-			} else {
-				a.Walking.Progress = 1.0 // Zero-length segment, skip it
-			}
+			// STOP at intermediate waypoint - let agent reconsider at next decision point
+			// Clear walking state but preserve intended destination
+			a.Walking = agent.WalkState{}
+			a.LogDebug(e.NowSec, fmt.Sprintf("waypoint reached: node %d (decision point)", nextNode))
 		}
 	} else {
 		// Direct mode: single segment from start to end
 		if a.Walking.TotalDist > 0 {
-		a.Walking.Progress += traveled / a.Walking.TotalDist
+			a.Walking.Progress += traveled / a.Walking.TotalDist
 		} else {
 			a.Walking.Progress = 1.0
 		}
@@ -186,6 +266,7 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 }
 
 // finishWalking clears walking state and triggers pending task if arrived successfully.
+// Called when agent reaches final destination OR when walk is aborted.
 func (e *Env) finishWalking(a *agent.Agent, triggerPending bool) {
 	pendingAction := a.Walking.PendingAction
 	pendingTarget := a.Walking.PendingTarget
@@ -196,6 +277,12 @@ func (e *Env) finishWalking(a *agent.Agent, triggerPending bool) {
 	}
 
 	a.Walking = agent.WalkState{}
+
+	// Clear intended destination and context - agent has arrived or aborted
+	a.IntendedDestination = -1
+	a.IntendedAction = agent.ActNone
+	a.IntendedDistance = 0
+	a.IntendedQueueLen = 0
 
 	// Start pending task now that agent has arrived
 	if triggerPending && pendingAction != agent.ActNone {
