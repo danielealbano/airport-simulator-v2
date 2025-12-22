@@ -1,71 +1,377 @@
 package nn
 
 import (
+	"encoding/json"
+	"fmt"
 	"math"
 	"math/rand"
 	"os"
 	"path/filepath"
 
+	"github.com/born-ml/born/autodiff"
+	"github.com/born-ml/born/backend/cpu"
+	born_nn "github.com/born-ml/born/nn"
+	"github.com/born-ml/born/optim"
+	"github.com/born-ml/born/tensor"
+
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/env"
-	"github.com/openfluke/loom/nn"
 )
 
-// QNet wraps a LOOM neural network for Q-value prediction.
+// BornBackend is the autodiff-enabled backend type.
+type BornBackend = *autodiff.Backend[*cpu.Backend]
+
+// QNet wraps a Born ML neural network for Q-value prediction.
 type QNet struct {
-	Net *nn.Network
+	backend   BornBackend
+	model     *born_nn.Sequential[BornBackend]
+	optimizer *optim.Adam[BornBackend]
+	lr        float32
+	useGPU    bool
 }
 
-// NewQNet creates a new Q-network.
-// Architecture: Dense(ObsSize→384) -> Dense(384→256) -> Dense(256→128) -> Dense(128→ActionCount)
-// Input: 32 (self) + 30 actions × 5 dims = 182 floats
-// Output: 30 Q-values (one per action)
-func NewQNet(seed int64) *QNet {
-	rand.Seed(seed)
-
-	obsSize := env.ObsSize // 182
+// NewQNet creates a new Q-network using Born ML.
+// Architecture: Linear(ObsSize→384) -> ReLU -> Linear(384→256) -> ReLU -> Linear(256→128) -> ReLU -> Linear(128→ActionCount)
+func NewQNet(lr float32, useGPU bool) *QNet {
+	obsSize := env.ObsSize
 	actionCount := agent.ActionCount
 
-	net := nn.NewNetwork(obsSize, 1, 1, 4)
-	net.BatchSize = 1
+	// Create backend with autodiff
+	// Note: GPU support via WebGPU would require different backend type
+	// For now, CPU backend is used; GPU flag is stored for future use
+	cpuBackend := cpu.New()
+	backend := autodiff.New(cpuBackend)
 
-	// Layer 0: Dense projection (wider for better feature extraction)
-	net.SetLayer(0, 0, 0, nn.InitDenseLayer(obsSize, 384, nn.ActivationLeakyReLU))
+	// Build model using Sequential
+	model := born_nn.NewSequential[BornBackend](
+		born_nn.NewLinear[BornBackend](obsSize, 384, backend),
+		born_nn.NewReLU[BornBackend](),
+		born_nn.NewLinear[BornBackend](384, 256, backend),
+		born_nn.NewReLU[BornBackend](),
+		born_nn.NewLinear[BornBackend](256, 128, backend),
+		born_nn.NewReLU[BornBackend](),
+		born_nn.NewLinear[BornBackend](128, actionCount, backend),
+	)
 
-	// Layer 1: Dense hidden
-	net.SetLayer(0, 0, 1, nn.InitDenseLayer(384, 256, nn.ActivationLeakyReLU))
+	// Create optimizer
+	optimizer := optim.NewAdam(model.Parameters(), optim.AdamConfig{
+		LR:    lr,
+		Betas: [2]float32{0.9, 0.999},
+	}, backend)
 
-	// Layer 2: Dense hidden
-	net.SetLayer(0, 0, 2, nn.InitDenseLayer(256, 128, nn.ActivationLeakyReLU))
-
-	// Layer 3: Output Q-values
-	net.SetLayer(0, 0, 3, nn.InitDenseLayer(128, actionCount, nn.ActivationScaledReLU))
-
-	return &QNet{Net: net}
+	return &QNet{
+		backend:   backend,
+		model:     model,
+		optimizer: optimizer,
+		lr:        lr,
+		useGPU:    useGPU,
+	}
 }
 
-// Forward computes Q-values for the given observation.
+// Forward computes Q-values for the given observation (single sample).
 func (q *QNet) Forward(obs []float32) []float32 {
-	out, _ := q.Net.ForwardCPU(obs)
-	return out
+	// Create input tensor [1, obsSize]
+	input, err := tensor.FromSlice(obs, tensor.Shape{1, len(obs)}, q.backend)
+	if err != nil {
+		return make([]float32, agent.ActionCount)
+	}
+
+	// Forward pass
+	output := q.model.Forward(input)
+
+	// Extract output values using Data()
+	return output.Data()
+}
+
+// ForwardBatch computes Q-values for a batch of observations.
+func (q *QNet) ForwardBatch(batch [][]float32) [][]float32 {
+	if len(batch) == 0 {
+		return nil
+	}
+
+	batchSize := len(batch)
+	obsSize := len(batch[0])
+
+	// Flatten batch into single slice
+	flat := make([]float32, batchSize*obsSize)
+	for i, obs := range batch {
+		copy(flat[i*obsSize:], obs)
+	}
+
+	// Create input tensor [batchSize, obsSize]
+	input, err := tensor.FromSlice(flat, tensor.Shape{batchSize, obsSize}, q.backend)
+	if err != nil {
+		return nil
+	}
+
+	// Forward pass
+	output := q.model.Forward(input)
+
+	// Extract output values
+	outFlat := output.Data()
+	actionCount := agent.ActionCount
+
+	// Reshape to batch
+	result := make([][]float32, batchSize)
+	for i := 0; i < batchSize; i++ {
+		result[i] = make([]float32, actionCount)
+		copy(result[i], outFlat[i*actionCount:(i+1)*actionCount])
+	}
+
+	return result
+}
+
+// TrainBatch performs Double DQN training with Pseudo-Huber loss.
+// Online network selects the best action, target network evaluates it.
+func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float32, delta float32) float32 {
+	if len(batch) == 0 {
+		return 0
+	}
+
+	inputs := make([][]float32, len(batch))
+	targets := make([][]float32, len(batch))
+
+	for i, tr := range batch {
+		inputs[i] = tr.S
+		qNow := q.Forward(tr.S)
+
+		bellman := tr.R
+		if !tr.Done {
+			// Online network selects the best action
+			qNextOnline := q.Forward(tr.S2)
+			bestAction := -1
+			bestQ := float32(-3.4e38)
+			for a := 0; a < agent.ActionCount; a++ {
+				if tr.Legal2 != nil && a < len(tr.Legal2) && !tr.Legal2[a] {
+					continue
+				}
+				if qNextOnline[a] > bestQ {
+					bestQ = qNextOnline[a]
+					bestAction = a
+				}
+			}
+			// Target network evaluates that action
+			if bestAction >= 0 {
+				qNextTarget := target.Forward(tr.S2)
+				bellman = tr.R + gamma*qNextTarget[bestAction]
+			}
+		}
+
+		targetVec := make([]float32, agent.ActionCount)
+		copy(targetVec, qNow)
+		targetVec[tr.A] = bellman
+		targets[i] = targetVec
+	}
+
+	return q.trainStepHuber(inputs, targets, delta)
+}
+
+// trainStepHuber performs a training step using Pseudo-Huber loss.
+func (q *QNet) trainStepHuber(inputs [][]float32, targets [][]float32, delta float32) float32 {
+	if len(inputs) == 0 {
+		return 0
+	}
+
+	batchSize := len(inputs)
+	obsSize := len(inputs[0])
+	actionCount := len(targets[0])
+
+	// Flatten inputs
+	flatInputs := make([]float32, batchSize*obsSize)
+	for i, inp := range inputs {
+		copy(flatInputs[i*obsSize:], inp)
+	}
+
+	// Flatten targets
+	flatTargets := make([]float32, batchSize*actionCount)
+	for i, tgt := range targets {
+		copy(flatTargets[i*actionCount:], tgt)
+	}
+
+	// Create tensors
+	inputTensor, err := tensor.FromSlice(flatInputs, tensor.Shape{batchSize, obsSize}, q.backend)
+	if err != nil {
+		return 0
+	}
+	targetTensor, err := tensor.FromSlice(flatTargets, tensor.Shape{batchSize, actionCount}, q.backend)
+	if err != nil {
+		return 0
+	}
+
+	// Start recording for gradient computation
+	q.backend.Tape().StartRecording()
+
+	// Forward pass
+	output := q.model.Forward(inputTensor)
+
+	// Compute Pseudo-Huber loss
+	loss := q.pseudoHuberLoss(output, targetTensor, delta)
+
+	// Stop recording
+	q.backend.Tape().StopRecording()
+
+	// Backward pass
+	grads := autodiff.Backward(loss, q.backend)
+
+	// Clear tape for next iteration
+	q.backend.Tape().Clear()
+
+	// Optimizer step
+	q.optimizer.Step(grads)
+
+	// Return loss value
+	lossData := loss.Data()
+	if len(lossData) > 0 {
+		return lossData[0]
+	}
+	return 0
+}
+
+// pseudoHuberLoss computes Pseudo-Huber loss between predictions and targets.
+func (q *QNet) pseudoHuberLoss(predictions, targets *tensor.Tensor[float32, BornBackend], delta float32) *tensor.Tensor[float32, BornBackend] {
+	// Guard against zero/tiny delta
+	if delta < 1e-6 {
+		delta = 1e-6
+	}
+
+	// diff = predictions - targets
+	diff := predictions.Sub(targets)
+
+	// scaled = diff / delta
+	scaled := diff.DivScalar(delta)
+
+	// squared = scaled^2
+	squared := scaled.Mul(scaled)
+
+	// inner = 1 + squared
+	inner := squared.AddScalar(float32(1.0))
+
+	// sqrt_inner = sqrt(1 + (x/delta)^2)
+	sqrtInner := inner.Sqrt()
+
+	// loss_per_element = delta^2 * (sqrt(...) - 1)
+	lossPerElement := sqrtInner.AddScalar(float32(-1.0)).MulScalar(delta * delta)
+
+	// Mean over all elements (reduce all dims)
+	shape := lossPerElement.Shape()
+	result := lossPerElement
+	for dim := len(shape) - 1; dim >= 0; dim-- {
+		result = result.MeanDim(dim, false)
+	}
+
+	return result
+}
+
+// SyncTarget creates a copy of the network for use as a target network.
+// This is an in-memory operation without file I/O.
+func (q *QNet) SyncTarget() *QNet {
+	target := NewQNet(q.lr, q.useGPU)
+	target.copyWeightsFrom(q)
+	return target
+}
+
+// copyWeightsFrom copies weights from another QNet.
+func (q *QNet) copyWeightsFrom(src *QNet) {
+	srcParams := src.model.Parameters()
+	dstParams := q.model.Parameters()
+
+	for i := range srcParams {
+		if i < len(dstParams) {
+			srcData := srcParams[i].Tensor().Data()
+			dstData := dstParams[i].Tensor().Data()
+			copy(dstData, srcData)
+		}
+	}
 }
 
 // Save saves the model to disk.
-func (q *QNet) Save(path string, name string) error {
+// Uses JSON format to serialize weights for portability.
+func (q *QNet) Save(path string, epoch int) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	q.Net.SaveModel(path, name)
+
+	// Extract all weights
+	params := q.model.Parameters()
+	weights := make([][]float32, len(params))
+	for i, p := range params {
+		weights[i] = make([]float32, len(p.Tensor().Data()))
+		copy(weights[i], p.Tensor().Data())
+	}
+
+	// Create checkpoint data
+	checkpoint := map[string]interface{}{
+		"epoch":   epoch,
+		"lr":      q.lr,
+		"use_gpu": q.useGPU,
+		"weights": weights,
+	}
+
+	data, err := json.Marshal(checkpoint)
+	if err != nil {
+		return fmt.Errorf("failed to marshal checkpoint: %w", err)
+	}
+
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		return fmt.Errorf("failed to write checkpoint: %w", err)
+	}
+
 	return nil
 }
 
 // Load loads a model from disk.
-func Load(path, name string) (*QNet, error) {
-	net, err := nn.LoadModel(path, name)
+// Returns the model, the epoch it was saved at, and any error.
+func Load(path string, lr float32, useGPU bool) (*QNet, int, error) {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, 0, fmt.Errorf("failed to read checkpoint: %w", err)
 	}
-	return &QNet{Net: net}, nil
+
+	var checkpoint map[string]interface{}
+	if err := json.Unmarshal(data, &checkpoint); err != nil {
+		return nil, 0, fmt.Errorf("failed to unmarshal checkpoint: %w", err)
+	}
+
+	// Create a new network
+	q := NewQNet(lr, useGPU)
+
+	// Load weights
+	weightsRaw, ok := checkpoint["weights"].([]interface{})
+	if !ok {
+		return nil, 0, fmt.Errorf("invalid weights format in checkpoint")
+	}
+
+	params := q.model.Parameters()
+	for i, p := range params {
+		if i >= len(weightsRaw) {
+			break
+		}
+		layerWeights, ok := weightsRaw[i].([]interface{})
+		if !ok {
+			continue
+		}
+		dstData := p.Tensor().Data()
+		for j := range dstData {
+			if j < len(layerWeights) {
+				if v, ok := layerWeights[j].(float64); ok {
+					dstData[j] = float32(v)
+				}
+			}
+		}
+	}
+
+	// Get epoch
+	epoch := 0
+	if e, ok := checkpoint["epoch"].(float64); ok {
+		epoch = int(e)
+	}
+
+	return q, epoch, nil
+}
+
+// Parameters returns the model parameters.
+func (q *QNet) Parameters() []*born_nn.Parameter[BornBackend] {
+	return q.model.Parameters()
 }
 
 // ArgmaxMasked returns the index of the maximum Q-value among legal actions.
@@ -104,77 +410,3 @@ func EpsilonGreedy(qvals []float32, legal []bool, eps float32, r *rand.Rand) int
 	}
 	return ArgmaxMasked(qvals, legal)
 }
-
-// TrainConfig holds configuration for a training step.
-type TrainConfig struct {
-	LearningRate float64
-	GradientClip float64
-}
-
-// TrainBatch performs a single training step on a batch of transitions.
-// Returns the loss value and any error that occurred.
-func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float64, cfg TrainConfig) (float32, error) {
-	tb := make([]nn.TrainingBatch, 0, len(batch))
-
-	for _, tr := range batch {
-		qNow := q.Forward(tr.S)
-		qNext := target.Forward(tr.S2)
-
-		// Max over legal actions in s2
-		maxNext := float32(0)
-		found := false
-		for i := 0; i < agent.ActionCount; i++ {
-			if tr.Legal2 != nil && i < len(tr.Legal2) && !tr.Legal2[i] {
-				continue
-			}
-			if !found || qNext[i] > maxNext {
-				maxNext = qNext[i]
-				found = true
-			}
-		}
-		if !found {
-			maxNext = 0
-		}
-
-		// Bellman target
-		bellman := tr.R
-		if !tr.Done {
-			bellman = tr.R + tr.Discount*maxNext
-		}
-
-		// Build target vector
-		targetVec := make([]float32, agent.ActionCount)
-		copy(targetVec, qNow)
-		targetVec[tr.A] = bellman
-
-		tb = append(tb, nn.TrainingBatch{
-			Input:  tr.S,
-			Target: targetVec,
-		})
-	}
-
-	trainCfg := &nn.TrainingConfig{
-		Epochs:          1,
-		LearningRate:    float32(cfg.LearningRate),
-		UseGPU:          false,
-		PrintEveryBatch: 0,
-		GradientClip:    float32(cfg.GradientClip),
-		LossType:        "mse",
-		Verbose:         false,
-	}
-
-	result, err := q.Net.Train(tb, trainCfg)
-	if err != nil {
-		return 0, err
-	}
-	return float32(result.FinalLoss), nil
-}
-
-// SyncTarget saves the current network and loads it as a new target network.
-func (q *QNet) SyncTarget(tmpPath string) (*QNet, error) {
-	if err := q.Save(tmpPath, "qnet"); err != nil {
-		return nil, err
-	}
-	return Load(tmpPath, "qnet")
-}
-

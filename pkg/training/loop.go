@@ -31,24 +31,21 @@ func NewTrainer(
 	// Create output dir
 	_ = os.MkdirAll(trainCfg.OutDir, 0o755)
 
-	// Save initial model for target network
-	tmpTargetPath := filepath.Join(trainCfg.OutDir, "tmp_target.json")
-	_ = qnet.Save(tmpTargetPath, "qnet")
-	target, _ := nn.Load(tmpTargetPath, "qnet")
+	// Create target network (in-memory copy)
+	target := qnet.SyncTarget()
 
 	return &Trainer{
-		QNet:          qnet,
-		Target:        target,
-		Replay:        nn.NewReplay(replayCap, seed+1),
-		Rng:           rand.New(rand.NewSource(seed + 2)),
-		TrainCfg:      trainCfg,
-		RewardCfg:     rewardCfg,
-		NeedsCfg:      needsCfg,
-		AirportCfg:    airportCfg,
-		StartEpisode:  startEpisode,
-		tmpTargetPath: tmpTargetPath,
-		outDir:        trainCfg.OutDir,
-		seed:          seed,
+		QNet:         qnet,
+		Target:       target,
+		Replay:       nn.NewReplay(replayCap, seed+1),
+		Rng:          rand.New(rand.NewSource(seed + 2)),
+		TrainCfg:     trainCfg,
+		RewardCfg:    rewardCfg,
+		NeedsCfg:     needsCfg,
+		AirportCfg:   airportCfg,
+		StartEpisode: startEpisode,
+		outDir:       trainCfg.OutDir,
+		seed:         seed,
 	}
 }
 
@@ -634,7 +631,7 @@ func (t *Trainer) makeChecker(
 		Airport:         ap,
 		Phase:           phase,
 		OtherAgentsNear: simEnv.HasNearbyAgents(a, 20),
-		IsBoardingOpen:  simEnv.IsBoardingOpen(a),
+		IsBoardingOpen:  simEnv.IsBoardingOpen(a) || phase == agent.PhaseGate,
 		IsQueueFull: func(nodeID int) bool {
 			if nodeID < 0 || nodeID >= len(ap.Nodes) {
 				return false
@@ -662,23 +659,15 @@ func (t *Trainer) maybeTrainStep() (float32, bool) {
 	t.LastTrainDecision = t.GlobalDecisions
 
 	batch := t.Replay.Sample(t.TrainCfg.BatchSize)
-	trainCfg := nn.TrainConfig{
-		LearningRate: t.TrainCfg.LearningRate,
-		GradientClip: t.TrainCfg.GradientClip,
-	}
 
-	loss, err := t.QNet.TrainBatch(batch, t.Target, t.TrainCfg.Gamma, trainCfg)
-	if err != nil {
-		fmt.Println("train error:", err)
-		return 0, false
-	}
+	// Train using Double DQN with Pseudo-Huber loss
+	loss := t.QNet.TrainBatch(batch, t.Target, float32(t.TrainCfg.Gamma), t.TrainCfg.HuberDelta)
 
 	t.GlobalTrainSteps++
 
-	// Sync target network
+	// Sync target network (in-memory, no file I/O)
 	if t.GlobalTrainSteps%t.TrainCfg.TargetEvery == 0 {
-		_ = t.QNet.Save(t.tmpTargetPath, "qnet")
-		t.Target, _ = nn.Load(t.tmpTargetPath, "qnet")
+		t.Target = t.QNet.SyncTarget()
 	}
 
 	return loss, true
@@ -768,7 +757,7 @@ func (t *Trainer) getTicksToRun() int {
 // saveCheckpoint saves model and metadata.
 func (t *Trainer) saveCheckpoint(totalEp, sessionEp int, phase agent.CurriculumPhase) {
 	path := filepath.Join(t.outDir, fmt.Sprintf("qnet_ep_%06d.json", totalEp))
-	if err := t.QNet.Save(path, "qnet"); err != nil {
+	if err := t.QNet.Save(path, totalEp); err != nil {
 		fmt.Println("save error:", err)
 		return
 	}
@@ -786,8 +775,9 @@ func (t *Trainer) saveCheckpoint(totalEp, sessionEp int, phase agent.CurriculumP
 
 // SaveFinal saves the final model.
 func (t *Trainer) SaveFinal() error {
+	totalEp := t.StartEpisode + t.TrainCfg.Episodes
 	path := filepath.Join(t.outDir, "qnet_final.json")
-	if err := t.QNet.Save(path, "qnet"); err != nil {
+	if err := t.QNet.Save(path, totalEp); err != nil {
 		return err
 	}
 	fmt.Println("saved:", path)

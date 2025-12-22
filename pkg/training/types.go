@@ -35,10 +35,9 @@ type Trainer struct {
 	SpeedMult *float64
 
 	// Internal
-	tmpTargetPath string
-	outDir        string
-	seed          int64
-	tickAccum     float64 // accumulator for fractional ticks per frame
+	outDir    string
+	seed      int64
+	tickAccum float64 // accumulator for fractional ticks per frame
 }
 
 // TrainerCfg holds training-specific configuration.
@@ -61,7 +60,8 @@ type TrainerCfg struct {
 	EpsDecayEpisodes int
 	EpsOffset        int // Episode offset for epsilon decay (-1 = use StartEpisode, 0+ = fresh decay start)
 	LearningRate     float64
-	GradientClip     float64
+	HuberDelta       float32 // Pseudo-Huber loss delta (default 1.0)
+	UseGPU           bool    // Use WebGPU backend for training
 
 	// Checkpoints
 	SaveEvery int

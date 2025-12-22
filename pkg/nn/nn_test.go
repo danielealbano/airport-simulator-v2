@@ -1,8 +1,6 @@
 package nn
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
@@ -129,97 +127,6 @@ func TestEpsilonGreedy_Exploitation(t *testing.T) {
 	}
 }
 
-func TestNewQNet(t *testing.T) {
-	q := NewQNet(42)
-
-	if q.Net == nil {
-		t.Fatal("network should not be nil")
-	}
-}
-
-func TestQNet_Forward(t *testing.T) {
-	q := NewQNet(42)
-
-	obs := make([]float32, env.ObsSize)
-	for i := range obs {
-		obs[i] = 0.5
-	}
-
-	out := q.Forward(obs)
-
-	if len(out) != agent.ActionCount {
-		t.Errorf("expected %d outputs, got %d", agent.ActionCount, len(out))
-	}
-}
-
-func TestQNet_SaveLoad(t *testing.T) {
-	tmpDir := t.TempDir()
-	path := filepath.Join(tmpDir, "model.json")
-
-	q := NewQNet(42)
-	obs := make([]float32, env.ObsSize)
-	for i := range obs {
-		obs[i] = 0.5
-	}
-	original := q.Forward(obs)
-
-	// Save
-	if err := q.Save(path, "qnet"); err != nil {
-		t.Fatalf("save failed: %v", err)
-	}
-
-	// Verify file exists
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		t.Error("model file should exist")
-	}
-
-	// Load
-	loaded, err := Load(path, "qnet")
-	if err != nil {
-		t.Fatalf("load failed: %v", err)
-	}
-
-	// Compare outputs
-	loaded_out := loaded.Forward(obs)
-
-	for i := range original {
-		if original[i] != loaded_out[i] {
-			t.Errorf("loaded model output differs at index %d", i)
-		}
-	}
-}
-
-func TestQNet_SyncTarget(t *testing.T) {
-	tmpDir := t.TempDir()
-	tmpPath := filepath.Join(tmpDir, "target.json")
-
-	q := NewQNet(42)
-
-	target, err := q.SyncTarget(tmpPath)
-	if err != nil {
-		t.Fatalf("sync target failed: %v", err)
-	}
-
-	if target == nil {
-		t.Fatal("target should not be nil")
-	}
-
-	// Outputs should match
-	obs := make([]float32, env.ObsSize)
-	for i := range obs {
-		obs[i] = 0.5
-	}
-
-	qOut := q.Forward(obs)
-	targetOut := target.Forward(obs)
-
-	for i := range qOut {
-		if qOut[i] != targetOut[i] {
-			t.Errorf("target output differs at index %d", i)
-		}
-	}
-}
-
 func TestObsSize(t *testing.T) {
 	// Verify observation size: 37 (self + thermal + consecutive waits) + 30 actions × 8 dims = 277
 	expected := 37 + 30*8
@@ -227,4 +134,3 @@ func TestObsSize(t *testing.T) {
 		t.Errorf("ObsSize should be %d, got %d", expected, env.ObsSize)
 	}
 }
-

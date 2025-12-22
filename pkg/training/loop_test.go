@@ -11,7 +11,7 @@ import (
 )
 
 func TestNewTrainer(t *testing.T) {
-	qnet := nn.NewQNet(42)
+	qnet := nn.NewQNet(0.001, false)
 
 	trainerCfg := TrainerCfg{
 		Episodes:         10,
@@ -29,7 +29,7 @@ func TestNewTrainer(t *testing.T) {
 		EpsEnd:           0.1,
 		EpsDecayEpisodes: 50,
 		LearningRate:     0.001,
-		GradientClip:     1.0,
+		HuberDelta:       1.0,
 		SaveEvery:        5,
 		OutDir:           t.TempDir(),
 	}
@@ -193,7 +193,7 @@ func TestGenerateAirport(t *testing.T) {
 }
 
 func TestSaveCheckpoint(t *testing.T) {
-	qnet := nn.NewQNet(42)
+	qnet := nn.NewQNet(0.001, false)
 	outDir := t.TempDir()
 
 	trainer := &Trainer{
@@ -206,12 +206,13 @@ func TestSaveCheckpoint(t *testing.T) {
 }
 
 func TestSaveFinal(t *testing.T) {
-	qnet := nn.NewQNet(42)
+	qnet := nn.NewQNet(0.001, false)
 	outDir := t.TempDir()
 
 	trainer := &Trainer{
-		QNet:   qnet,
-		outDir: outDir,
+		QNet:     qnet,
+		outDir:   outDir,
+		TrainCfg: TrainerCfg{Episodes: 10},
 	}
 
 	err := trainer.SaveFinal()

@@ -206,11 +206,11 @@ func TestLegalActions_WaitOnlyInLatePhases(t *testing.T) {
 		t.Error("wait should NOT be legal in PhaseSecurity")
 	}
 
-	// Wait IS legal in Gate phase (early return before POI checks)
+	// Wait NOT legal in Gate phase (agent must make progress)
 	checker = &LegalActionsChecker{Phase: PhaseGate}
 	legal = LegalActions(a, checker)
-	if !legal[ActWait] {
-		t.Error("wait SHOULD be legal in PhaseGate")
+	if legal[ActWait] {
+		t.Error("wait should NOT be legal in PhaseGate")
 	}
 
 	// Wait IS legal in Full phase (need airport for POI checks)

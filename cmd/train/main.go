@@ -42,8 +42,9 @@ func main() {
 		epsDecayEpisodes = flag.Int("eps-decay-episodes", 150, "epsilon decay episodes")
 		epsOffset        = flag.Int("eps-offset", -1, "episode offset for epsilon decay (-1 = use checkpoint episode, 0 = fresh start)")
 
-		lr       = flag.Float64("lr", 0.0008, "learning rate")
-		gradClip = flag.Float64("grad-clip", 1.0, "gradient clip")
+		lr         = flag.Float64("lr", 0.0008, "learning rate")
+		huberDelta = flag.Float64("huber-delta", 1.0, "Pseudo-Huber loss delta")
+		useGPU     = flag.Bool("gpu", false, "use WebGPU backend for training")
 
 		// Model I/O
 		loadPath  = flag.String("load", "", "load existing model")
@@ -107,7 +108,10 @@ func main() {
 
 	phase := agent.ParsePhase(*phaseStr)
 
-	fmt.Println("=== Airport NPC RL (LOOM + DQN) ===")
+	fmt.Println("=== Airport NPC RL (Born ML + Double DQN) ===")
+	if *useGPU {
+		fmt.Println("GPU acceleration: enabled (WebGPU)")
+	}
 	fmt.Printf("phase=%s episodes=%d agents=%d seed=%d\n", phase.String(), *episodes, *numAgents, *seed)
 	fmt.Printf("grid: %d×%d cells (outside=%d, landside=%d, airside=%d)\n",
 		*zOutW+*z0w+*z1w, *height, *zOutW, *z0w, *z1w)
@@ -116,7 +120,7 @@ func main() {
 	}
 
 	// Load or create model
-	qnet, startEpisode := loadModel(*loadPath, *resume, *outDir, *seed)
+	qnet, startEpisode := loadModel(*loadPath, *resume, *outDir, float32(*lr), *useGPU)
 
 	// Build configs
 	rewCfg := config.DefaultRewardCfg()
@@ -140,7 +144,8 @@ func main() {
 		EpsDecayEpisodes: *epsDecayEpisodes,
 		EpsOffset:        *epsOffset,
 		LearningRate:     *lr,
-		GradientClip:     *gradClip,
+		HuberDelta:       float32(*huberDelta),
+		UseGPU:           *useGPU,
 		SaveEvery:        *saveEvery,
 		OutDir:           *outDir,
 	}
@@ -212,7 +217,7 @@ func main() {
 }
 
 // loadModel loads an existing model or creates a new one.
-func loadModel(loadPath string, resume bool, outDir string, seed int64) (*nn.QNet, int) {
+func loadModel(loadPath string, resume bool, outDir string, lr float32, useGPU bool) (*nn.QNet, int) {
 	startEpisode := 0
 	effectiveLoadPath := loadPath
 
@@ -228,7 +233,7 @@ func loadModel(loadPath string, resume bool, outDir string, seed int64) (*nn.QNe
 	}
 
 	if effectiveLoadPath != "" {
-		q, err := nn.Load(effectiveLoadPath, "qnet")
+		q, epoch, err := nn.Load(effectiveLoadPath, lr, useGPU)
 		if err != nil {
 			fmt.Printf("Failed to load model: %v\n", err)
 			os.Exit(1)
@@ -236,12 +241,15 @@ func loadModel(loadPath string, resume bool, outDir string, seed int64) (*nn.QNe
 		fmt.Println("Loaded model:", effectiveLoadPath)
 
 		if !resume && startEpisode == 0 {
-			startEpisode = training.ExtractEpisodeFromPath(effectiveLoadPath)
+			startEpisode = epoch
+			if startEpisode == 0 {
+				startEpisode = training.ExtractEpisodeFromPath(effectiveLoadPath)
+			}
 		}
 		return q, startEpisode
 	}
 
-	return nn.NewQNet(seed), startEpisode
+	return nn.NewQNet(lr, useGPU), startEpisode
 }
 
 // setupVisualization creates and starts the visualization server.

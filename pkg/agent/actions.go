@@ -419,10 +419,10 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Wait is only legal in Gate and Full phases
-	// In Checkin/Security phases, agent must make progress (no idle waiting)
-	if checker.Phase >= PhaseGate {
-	legal[ActWait] = true
+	// Wait is only legal in Full phase
+	// In Checkin/Security/Gate phases, agent must make progress (no idle waiting)
+	if checker.Phase == PhaseFull {
+		legal[ActWait] = true
 	}
 
 	// Stage progression actions - restricted by curriculum phase
