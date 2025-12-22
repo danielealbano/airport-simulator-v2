@@ -513,9 +513,6 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       {/* Edges - validate node indices */}
       <g opacity={0.3}>
         {airport.edges.map((edge, i) => {
-          // Skip one-way edges (drop-off to entrance connections)
-          if (edge.oneWay) return null;
-          
           // Validate node indices before accessing
           if (edge.from < 0 || edge.from >= transformedNodes.length ||
               edge.to < 0 || edge.to >= transformedNodes.length) {
@@ -530,6 +527,7 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
             return null;
           }
           
+          // One-way edges (drop-off → entrance, security entry → exit) use dashed style
           return (
             <line
               key={`edge-${i}`}
@@ -537,8 +535,9 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
               y1={from.y}
               x2={to.x}
               y2={to.y}
-              stroke="#6b7280"
-              strokeWidth={0.04}
+              stroke={edge.oneWay ? '#22c55e' : '#6b7280'}
+              strokeWidth={edge.oneWay ? 0.06 : 0.04}
+              strokeDasharray={edge.oneWay ? '0.15 0.1' : undefined}
             />
           );
         })}

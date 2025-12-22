@@ -689,9 +689,13 @@ func (t *Trainer) generateAirport(totalEp int) (*airport.Airport, *airport.Grid,
 
 	result := airport.GenerateWithGrid(cfg)
 
-	// Create and precompute path cache for POIs only (fast startup)
-	pathCache := airport.NewPathCache(result.Grid)
-	pathCache.PrecomputeFromPOIs(0) // 0 = use all CPUs
+	// For KNN mode, skip PathCache - distances are precomputed in Airport.Dist
+	// For grid mode, create and precompute path cache for POIs only
+	var pathCache *airport.PathCache
+	if cfg.WaypointMode != airport.WaypointModeKNN {
+		pathCache = airport.NewPathCache(result.Grid)
+		pathCache.PrecomputeFromPOIs(0) // 0 = use all CPUs
+	}
 
 	return result.Airport, result.Grid, pathCache, cfg
 }

@@ -528,3 +528,11 @@ func (g *Grid) GetTemperatureByID(id int) float32 {
 	x, y := g.IDToCell(id)
 	return g.GetTemperature(x, y)
 }
+
+// GetTemperatureAtWorld returns the temperature at world coordinates.
+// This converts world coordinates to the nearest cell and returns its temperature.
+// Used by KNN mode where node IDs don't correspond to cell IDs.
+func (g *Grid) GetTemperatureAtWorld(worldX, worldY float32) float32 {
+	cellX, cellY := g.WorldToCell(worldX, worldY)
+	return g.GetTemperature(cellX, cellY)
+}

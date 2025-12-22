@@ -305,11 +305,14 @@ func (e *Env) getVisibility(fromNode, toNode int) POIVisibility {
 }
 
 // getTemperature returns the temperature at a node.
+// Uses world coordinates from the node to lookup temperature in the grid.
+// This works for both grid mode (where nodeID = cellID) and KNN mode (where nodeID is sequential).
 func (e *Env) getTemperature(nodeID int) float32 {
-	if e.Grid == nil {
-		return 21.0 // Default comfortable temp if no grid
+	if e.Grid == nil || nodeID < 0 || nodeID >= len(e.Airport.Nodes) {
+		return 21.0 // Default comfortable temp if no grid or invalid node
 	}
-	return e.Grid.GetTemperatureByID(nodeID)
+	node := e.Airport.Nodes[nodeID]
+	return e.Grid.GetTemperatureAtWorld(node.X, node.Y)
 }
 
 // distance returns the distance between two nodes using PathCache if available.

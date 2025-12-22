@@ -5,6 +5,16 @@ import (
 	"math/rand"
 )
 
+// WaypointMode specifies how waypoints are generated.
+type WaypointMode string
+
+const (
+	// WaypointModeGrid creates a waypoint at every cell (default, ~3000 nodes).
+	WaypointModeGrid WaypointMode = "grid"
+	// WaypointModeKNN creates sparse uniformly distributed waypoints connected via k-nearest neighbors (~400 nodes).
+	WaypointModeKNN WaypointMode = "knn"
+)
+
 // GenerateCfg holds configuration for airport generation.
 type GenerateCfg struct {
 	Seed int64
@@ -59,6 +69,12 @@ type GenerateCfg struct {
 	FlipHorizontal bool // Flip left-right
 	FlipVertical   bool // Flip top-bottom
 	SwapXY         bool // Swap X and Y (rotate 90°)
+
+	// Waypoint mode configuration
+	WaypointMode         WaypointMode // "grid" or "knn" (default "grid")
+	KNNNeighbors         int          // k for KNN connectivity (default 5)
+	MinWaypointsLandside int          // Minimum waypoints in landside zone (default 200)
+	MinWaypointsAirside  int          // Minimum waypoints in airside zone (default 200)
 }
 
 // NodeVisualRadius is the visual radius of POI/critical nodes in map units.
@@ -115,6 +131,12 @@ func DefaultGenerateCfg() GenerateCfg {
 
 		// Thermal defaults
 		Thermal: DefaultThermalConfig(),
+
+		// Waypoint mode defaults
+		WaypointMode:         WaypointModeGrid,
+		KNNNeighbors:         5,
+		MinWaypointsLandside: 200,
+		MinWaypointsAirside:  200,
 	}
 }
 
@@ -132,7 +154,16 @@ func Generate(cfg GenerateCfg) *Airport {
 }
 
 // GenerateWithGrid creates a new airport and returns both Airport and Grid.
+// Dispatches to grid or KNN generation based on WaypointMode.
 func GenerateWithGrid(cfg GenerateCfg) *GridGenerateResult {
+	if cfg.WaypointMode == WaypointModeKNN {
+		return generateKNN(cfg)
+	}
+	return generateGrid(cfg)
+}
+
+// generateGrid creates a grid-based airport where every cell is a waypoint.
+func generateGrid(cfg GenerateCfg) *GridGenerateResult {
 	rng := rand.New(rand.NewSource(cfg.Seed))
 
 	// Create grid
@@ -469,4 +500,332 @@ func clampInt(x, min, max int) int {
 		return max
 	}
 	return x
+}
+
+// generateKNN creates a sparse KNN-connected airport with uniformly distributed waypoints.
+// Unlike grid mode, this creates ~400 nodes instead of ~3000, connected via k-nearest neighbors.
+func generateKNN(cfg GenerateCfg) *GridGenerateResult {
+	rng := rand.New(rand.NewSource(cfg.Seed))
+
+	// Create grid for thermal simulation (same as grid mode)
+	totalWidth := cfg.ZOutW + cfg.Z0W + cfg.Z1W
+	grid := NewGrid(totalWidth, cfg.Height, 1.0)
+	grid.SetZoneBoundaries(cfg.ZOutW, cfg.ZOutW+cfg.Z0W)
+
+	// Place radiators and calculate temperatures
+	grid.PlaceRadiators(cfg.Thermal, rng)
+	grid.CalculateTemperatures()
+
+	// Nodes will be added dynamically, IDs are sequential
+	nodes := make([]Node, 0, cfg.MinWaypointsLandside+cfg.MinWaypointsAirside+50)
+
+	// Use placement helper for POI spacing
+	placer := newPlacementHelper(cfg, nodes, rng)
+
+	// Helper to add a node and get its ID
+	addNode := func(zone Zone, nodeType NodeType, x, y float32, serviceSec float32, capacity int) int {
+		id := len(nodes)
+		nodes = append(nodes, Node{
+			ID:             id,
+			Zone:           zone,
+			Type:           nodeType,
+			X:              x,
+			Y:              y,
+			BaseServiceSec: serviceSec,
+			Capacity:       capacity,
+		})
+		placer.update(nodes)
+		return id
+	}
+
+	// === OUTSIDE ZONE ===
+	// Drop spots only (no random waypoints in outside zone)
+	dropNodes := make([]int, 0, cfg.BusDrops+cfg.CarDrops+cfg.TaxiDrops)
+
+	placeDropSpots := func(count int, nodeType NodeType) {
+		for i := 0; i < count; i++ {
+			x := float32(1 + rng.Intn(cfg.ZOutW/2))
+			yBase := (i + 1) * cfg.Height / (count + 1)
+			y := float32(clampInt(yBase+rng.Intn(3)-1, 1, cfg.Height-2))
+			id := addNode(ZoneOutside, nodeType, x+0.5, y+0.5, 0, 0)
+			dropNodes = append(dropNodes, id)
+		}
+	}
+
+	placeDropSpots(cfg.BusDrops, NodeBusDrop)
+	placeDropSpots(cfg.CarDrops, NodeCarDrop)
+	placeDropSpots(cfg.TaxiDrops, NodeTaxiDrop)
+
+	// Entrances at the boundary (in landside zone)
+	entranceNodes := make([]int, 0, cfg.Entrances)
+	for i := 0; i < cfg.Entrances; i++ {
+		x := float32(cfg.ZOutW)
+		y := float32((i+1)*cfg.Height/(cfg.Entrances+1)) + 0.5
+		y = float32(clampInt(int(y), 1, cfg.Height-2))
+		id := addNode(ZoneLandside, NodeEntrance, x+0.5, y, 0, 0)
+		entranceNodes = append(entranceNodes, id)
+	}
+
+	// === LANDSIDE ZONE ===
+	landsidePOICount := 0
+
+	// Check-ins near the entrance
+	for i := 0; i < cfg.Checkins; i++ {
+		x, y, ok := placer.findSpacedPosition(ZoneLandside, NodeCheckin, 200)
+		if ok {
+			addNode(ZoneLandside, NodeCheckin, x, y, 60, 0)
+			landsidePOICount++
+		}
+	}
+
+	// Security entries at the boundary between landside and airside
+	secPairs := make([][2]int, 0, cfg.Securities)
+	for i := 0; i < cfg.Securities; i++ {
+		// Entry on landside (near boundary)
+		x0 := float32(cfg.ZOutW+cfg.Z0W) - 2.0
+		y0 := float32((i+1)*cfg.Height/(cfg.Securities+1)) + 0.5
+		y0 = float32(clampInt(int(y0), 2, cfg.Height-3))
+		entry := addNode(ZoneLandside, NodeSecurityEntry, x0, y0, 120, 0)
+		landsidePOICount++
+
+		// Exit on airside
+		x1 := float32(cfg.ZOutW+cfg.Z0W) + 1.0
+		y1 := y0
+		exit := addNode(ZoneAirside, NodeSecurityExit, x1, y1, 0, 0)
+
+		secPairs = append(secPairs, [2]int{entry, exit})
+	}
+
+	// Landside POIs
+	placePOIInZone := func(zone Zone, nodeType NodeType, serviceSec float32, capacity int) bool {
+		x, y, ok := placer.findSpacedPosition(zone, nodeType, 200)
+		if ok {
+			addNode(zone, nodeType, x, y, serviceSec, capacity)
+			return true
+		}
+		return false
+	}
+
+	for i := 0; i < cfg.FoodZone0; i++ {
+		if placePOIInZone(ZoneLandside, NodeFood, 0, 5) {
+			landsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.DrinkZone0; i++ {
+		if placePOIInZone(ZoneLandside, NodeDrink, 0, 5) {
+			landsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.WCZone0; i++ {
+		if placePOIInZone(ZoneLandside, NodeWC, 0, 3) {
+			landsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.BenchZone0; i++ {
+		if placePOIInZone(ZoneLandside, NodeBench, 0, 10) {
+			landsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.SocialZone0; i++ {
+		if placePOIInZone(ZoneLandside, NodeSocialSpot, 0, 8) {
+			landsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.CalmZone0; i++ {
+		if placePOIInZone(ZoneLandside, NodeCalmSpot, 0, 6) {
+			landsidePOICount++
+		}
+	}
+	if placePOIInZone(ZoneLandside, NodeSmokingArea, 0, 8) {
+		landsidePOICount++
+	}
+
+	// === AIRSIDE ZONE ===
+	airsidePOICount := len(secPairs) // Security exits count
+
+	// Gates on the walls
+	gateNodes := make([]int, 0, cfg.Gates)
+	topGates := cfg.Gates / 3
+	rightGates := cfg.Gates / 3
+	bottomGates := cfg.Gates - topGates - rightGates
+
+	airsideStart := float32(cfg.ZOutW + cfg.Z0W)
+
+	// Top wall gates
+	for i := 0; i < topGates; i++ {
+		x := airsideStart + 10 + float32(i*(cfg.Z1W-15)/(topGates+1))
+		y := float32(1.5)
+		id := addNode(ZoneAirside, NodeGate, x, y, 15, 0)
+		gateNodes = append(gateNodes, id)
+		airsidePOICount++
+	}
+
+	// Right wall gates
+	for i := 0; i < rightGates; i++ {
+		x := float32(totalWidth) - 1.5
+		y := float32(3 + i*(cfg.Height-6)/(rightGates+1))
+		id := addNode(ZoneAirside, NodeGate, x, y, 15, 0)
+		gateNodes = append(gateNodes, id)
+		airsidePOICount++
+	}
+
+	// Bottom wall gates
+	for i := 0; i < bottomGates; i++ {
+		x := airsideStart + 10 + float32(i*(cfg.Z1W-15)/(bottomGates+1))
+		y := float32(cfg.Height) - 1.5
+		id := addNode(ZoneAirside, NodeGate, x, y, 15, 0)
+		gateNodes = append(gateNodes, id)
+		airsidePOICount++
+	}
+
+	// Airside POIs
+	for i := 0; i < cfg.FoodZone1; i++ {
+		if placePOIInZone(ZoneAirside, NodeFood, 0, 5) {
+			airsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.DrinkZone1; i++ {
+		if placePOIInZone(ZoneAirside, NodeDrink, 0, 5) {
+			airsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.WCZone1; i++ {
+		if placePOIInZone(ZoneAirside, NodeWC, 0, 3) {
+			airsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.BenchZone1; i++ {
+		if placePOIInZone(ZoneAirside, NodeBench, 0, 10) {
+			airsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.SocialZone1; i++ {
+		if placePOIInZone(ZoneAirside, NodeSocialSpot, 0, 8) {
+			airsidePOICount++
+		}
+	}
+	for i := 0; i < cfg.CalmZone1; i++ {
+		if placePOIInZone(ZoneAirside, NodeCalmSpot, 0, 6) {
+			airsidePOICount++
+		}
+	}
+	if placePOIInZone(ZoneAirside, NodeSmokingArea, 0, 8) {
+		airsidePOICount++
+	}
+
+	// === RANDOM WAYPOINTS ===
+	// Add random waypoints to reach minimum count (excluding entrances from landside count)
+	landsideWaypointsNeeded := cfg.MinWaypointsLandside - landsidePOICount - len(entranceNodes)
+	if landsideWaypointsNeeded < 0 {
+		landsideWaypointsNeeded = 0
+	}
+
+	airsideWaypointsNeeded := cfg.MinWaypointsAirside - airsidePOICount
+	if airsideWaypointsNeeded < 0 {
+		airsideWaypointsNeeded = 0
+	}
+
+	// Reduced minimum distance for waypoints (they don't need same spacing as POIs)
+	waypointMinDist := float32(1.5)
+
+	addRandomWaypoints := func(zone Zone, count int) {
+		added := 0
+		attempts := 0
+		maxAttempts := count * 100 // Allow many attempts
+
+		for added < count && attempts < maxAttempts {
+			attempts++
+			x, y := placer.randPosInZone(zone)
+
+			// Check minimum distance from all existing nodes
+			tooClose := false
+			for _, n := range nodes {
+				if distXY(x, y, n.X, n.Y) < waypointMinDist {
+					tooClose = true
+					break
+				}
+			}
+			if tooClose {
+				continue
+			}
+
+			addNode(zone, NodeWaypoint, x, y, 0, 0)
+			added++
+		}
+	}
+
+	addRandomWaypoints(ZoneLandside, landsideWaypointsNeeded)
+	addRandomWaypoints(ZoneAirside, airsideWaypointsNeeded)
+
+	// === BUILD ADJACENCY ===
+	adj := make([][]Edge, len(nodes))
+	for i := range adj {
+		adj[i] = make([]Edge, 0)
+	}
+
+	// Create temporary airport for buildKNNGraph
+	airport := &Airport{
+		Nodes: nodes,
+		Adj:   adj,
+	}
+
+	// Build KNN graph per zone (excluding outside which has special connectivity)
+	k := cfg.KNNNeighbors
+	if k <= 0 {
+		k = 5
+	}
+	buildKNNGraph(airport, ZoneLandside, k)
+	buildKNNGraph(airport, ZoneAirside, k)
+
+	// Add one-way edges: drop → entrance
+	for _, dropID := range dropNodes {
+		for _, entranceID := range entranceNodes {
+			d := dist(nodes[dropID], nodes[entranceID])
+			airport.Adj[dropID] = append(airport.Adj[dropID], Edge{
+				To:     entranceID,
+				Length: d,
+				OneWay: true,
+			})
+		}
+	}
+
+	// Add one-way edges: security entry → exit
+	for _, pair := range secPairs {
+		entry, exit := pair[0], pair[1]
+		airport.Adj[entry] = append(airport.Adj[entry], Edge{
+			To:     exit,
+			Length: 3.0, // ~3m through security
+			OneWay: true,
+		})
+	}
+
+	// Apply orientation transforms
+	if cfg.FlipHorizontal || cfg.FlipVertical || cfg.SwapXY {
+		totalW := float32(totalWidth) * grid.CellSize
+		totalH := float32(cfg.Height) * grid.CellSize
+
+		for i := range airport.Nodes {
+			n := &airport.Nodes[i]
+			if cfg.FlipHorizontal {
+				n.X = totalW - n.X
+			}
+			if cfg.FlipVertical {
+				n.Y = totalH - n.Y
+			}
+			if cfg.SwapXY {
+				n.X, n.Y = n.Y, n.X
+			}
+		}
+	}
+
+	// Build index for fast lookup
+	airport.buildIndex()
+
+	// Precompute all-pairs distances (fast with ~400 nodes)
+	airport.Dist = AllPairsDijkstra(airport)
+
+	return &GridGenerateResult{
+		Airport: airport,
+		Grid:    grid,
+	}
 }

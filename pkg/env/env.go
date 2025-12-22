@@ -214,8 +214,10 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCf
 
 		// Thermal discomfort panic: temperature deviation from comfort increases stress
 		thermalPanic := float32(0)
-		if e.Grid != nil {
-			currentTemp := e.Grid.GetTemperatureByID(a.PosNode)
+		if e.Grid != nil && a.PosNode >= 0 && a.PosNode < len(e.Airport.Nodes) {
+			// Use world coordinates for temperature lookup (works for both grid and KNN mode)
+			node := e.Airport.Nodes[a.PosNode]
+			currentTemp := e.Grid.GetTemperatureAtWorld(node.X, node.Y)
 			comfortTemp := a.Profile.ComfortTemp
 			if comfortTemp == 0 {
 				comfortTemp = 21.0 // Default

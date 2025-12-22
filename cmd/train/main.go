@@ -86,6 +86,12 @@ func main() {
 
 		minPOIDist = flag.Int("min-poi-dist", 5, "minimum distance between same-type POIs")
 
+		// Waypoint mode
+		waypointMode         = flag.String("waypoint-mode", "grid", "waypoint mode: grid|knn")
+		knnK                 = flag.Int("knn-k", 5, "k-nearest neighbors for knn mode")
+		minWaypointsLandside = flag.Int("min-waypoints-landside", 200, "minimum waypoints in landside zone (knn mode)")
+		minWaypointsAirside  = flag.Int("min-waypoints-airside", 200, "minimum waypoints in airside zone (knn mode)")
+
 		// Thermal config
 		baseTemp        = flag.Float64("base-temp", 15.0, "base temperature (outside, no heating)")
 		targetTemp      = flag.Float64("target-temp", 21.0, "target comfortable temperature")
@@ -115,6 +121,11 @@ func main() {
 	fmt.Printf("phase=%s episodes=%d agents=%d seed=%d\n", phase.String(), *episodes, *numAgents, *seed)
 	fmt.Printf("grid: %d×%d cells (outside=%d, landside=%d, airside=%d)\n",
 		*zOutW+*z0w+*z1w, *height, *zOutW, *z0w, *z1w)
+	fmt.Printf("waypoint-mode=%s", *waypointMode)
+	if *waypointMode == "knn" {
+		fmt.Printf(" (k=%d, min-landside=%d, min-airside=%d)", *knnK, *minWaypointsLandside, *minWaypointsAirside)
+	}
+	fmt.Println()
 	if *resume {
 		fmt.Println("Resume mode enabled - will auto-load latest checkpoint")
 	}
@@ -189,6 +200,11 @@ func main() {
 			SqMetersPerRadiator: float32(*sqMetersPerRad),
 			MinRadiatorPower:    float32(*minRadiatorPow),
 		},
+
+		WaypointMode:         airport.WaypointMode(*waypointMode),
+		KNNNeighbors:         *knnK,
+		MinWaypointsLandside: *minWaypointsLandside,
+		MinWaypointsAirside:  *minWaypointsAirside,
 	}
 
 	// Create trainer
