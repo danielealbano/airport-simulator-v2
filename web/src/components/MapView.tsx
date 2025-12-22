@@ -449,14 +449,21 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
               if (color === 'transparent') return null;
               
               const cellSize = airport.thermalData!.cellSize;
+              // Transform thermal cell bounds using same transformer as nodes/zones
+              const cellBounds = transformer.transformBounds(
+                x * cellSize,
+                y * cellSize,
+                (x + 1) * cellSize,
+                (y + 1) * cellSize
+              );
               
               return (
                 <rect
                   key={`thermal-${x}-${y}`}
-                  x={x * cellSize}
-                  y={y * cellSize}
-                  width={cellSize}
-                  height={cellSize}
+                  x={cellBounds.minX}
+                  y={cellBounds.minY}
+                  width={cellBounds.maxX - cellBounds.minX}
+                  height={cellBounds.maxY - cellBounds.minY}
                   fill={color}
                 />
               );
@@ -607,22 +614,25 @@ export function MapView({ airport, agents, selectedAgentId, onSelectAgent, showW
       {/* Radiator icons */}
       {airport.thermalData?.radiators.map((rad, i) => {
         const cellSize = airport.thermalData!.cellSize;
-        const x = rad.cellX * cellSize + cellSize / 2;
-        const y = rad.cellY * cellSize + cellSize / 2;
+        // Transform radiator position using same transformer as nodes/zones
+        const pos = transformer.transformPoint(
+          rad.cellX * cellSize + cellSize / 2,
+          rad.cellY * cellSize + cellSize / 2
+        );
         
         return (
           <g key={`radiator-${i}`}>
             <circle
-              cx={x}
-              cy={y}
+              cx={pos.x}
+              cy={pos.y}
               r={NODE_VISUAL_RADIUS}
               fill="rgba(239, 68, 68, 0.3)"
               stroke="rgba(239, 68, 68, 0.6)"
               strokeWidth={0.05}
             />
             <text
-              x={x}
-              y={y}
+              x={pos.x}
+              y={pos.y}
               textAnchor="middle"
               dominantBaseline="central"
               fontSize={0.35}

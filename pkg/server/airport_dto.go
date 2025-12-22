@@ -205,7 +205,7 @@ func ConvertAirportWithGridToDTO(ap *airport.Airport, grid *airport.Grid, cfg ai
 
 	// Add thermal data if grid is available
 	if grid != nil {
-		// Build temperature grid
+		// Build temperature grid from original grid
 		temps := make([][]float32, grid.Height)
 		for y := 0; y < grid.Height; y++ {
 			temps[y] = make([]float32, grid.Width)
@@ -214,12 +214,32 @@ func ConvertAirportWithGridToDTO(ap *airport.Airport, grid *airport.Grid, cfg ai
 			}
 		}
 
-		// Convert radiators
+		// Apply same orientation transforms as nodes
+		temps = transformThermalGrid(temps, cfg.FlipHorizontal, cfg.FlipVertical, cfg.SwapXY)
+
+		// Get transformed dimensions
+		gridWidth := grid.Width
+		gridHeight := grid.Height
+		if cfg.SwapXY {
+			gridWidth, gridHeight = gridHeight, gridWidth
+		}
+
+		// Convert radiators with transforms
 		radiators := make([]RadiatorDTO, len(grid.Radiators))
 		for i, r := range grid.Radiators {
+			cx, cy := r.CellX, r.CellY
+			if cfg.FlipHorizontal {
+				cx = grid.Width - 1 - cx
+			}
+			if cfg.FlipVertical {
+				cy = grid.Height - 1 - cy
+			}
+			if cfg.SwapXY {
+				cx, cy = cy, cx
+			}
 			radiators[i] = RadiatorDTO{
-				CellX:  r.CellX,
-				CellY:  r.CellY,
+				CellX:  cx,
+				CellY:  cy,
 				Power:  r.Power,
 				Radius: r.Radius,
 			}
@@ -227,12 +247,53 @@ func ConvertAirportWithGridToDTO(ap *airport.Airport, grid *airport.Grid, cfg ai
 
 		dto.ThermalData = &ThermalDataDTO{
 			CellSize:     grid.CellSize,
-			GridWidth:    grid.Width,
-			GridHeight:   grid.Height,
+			GridWidth:    gridWidth,
+			GridHeight:   gridHeight,
 			Temperatures: temps,
 			Radiators:    radiators,
 		}
 	}
 
 	return dto
+}
+
+// transformThermalGrid applies orientation transforms to the temperature grid.
+// Applies the same transforms as nodes: FlipHorizontal, FlipVertical, SwapXY.
+func transformThermalGrid(temps [][]float32, flipH, flipV, swapXY bool) [][]float32 {
+	if len(temps) == 0 {
+		return temps
+	}
+
+	height := len(temps)
+	width := len(temps[0])
+
+	// FlipHorizontal: reverse each row
+	if flipH {
+		for y := 0; y < height; y++ {
+			for i, j := 0, width-1; i < j; i, j = i+1, j-1 {
+				temps[y][i], temps[y][j] = temps[y][j], temps[y][i]
+			}
+		}
+	}
+
+	// FlipVertical: reverse the rows
+	if flipV {
+		for i, j := 0, height-1; i < j; i, j = i+1, j-1 {
+			temps[i], temps[j] = temps[j], temps[i]
+		}
+	}
+
+	// SwapXY: transpose the matrix
+	if swapXY {
+		transposed := make([][]float32, width)
+		for x := 0; x < width; x++ {
+			transposed[x] = make([]float32, height)
+			for y := 0; y < height; y++ {
+				transposed[x][y] = temps[y][x]
+			}
+		}
+		temps = transposed
+	}
+
+	return temps
 }

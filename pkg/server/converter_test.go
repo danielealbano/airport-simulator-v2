@@ -476,3 +476,127 @@ func TestBuildTaskDTO_NoQueueForWaypoint(t *testing.T) {
 		t.Errorf("QueueLen = %d, want 0 (waypoints have no queue)", dto.QueueLen)
 	}
 }
+
+func TestTransformThermalGrid(t *testing.T) {
+	// Create a 3x2 grid (width=3, height=2) with distinct values
+	// Row 0: [1, 2, 3]
+	// Row 1: [4, 5, 6]
+	original := [][]float32{
+		{1, 2, 3},
+		{4, 5, 6},
+	}
+
+	copyGrid := func(g [][]float32) [][]float32 {
+		c := make([][]float32, len(g))
+		for i := range g {
+			c[i] = make([]float32, len(g[i]))
+			copy(c[i], g[i])
+		}
+		return c
+	}
+
+	t.Run("no transforms", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, false, false, false)
+		expected := [][]float32{{1, 2, 3}, {4, 5, 6}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("flip horizontal", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, true, false, false)
+		// Each row reversed: [1,2,3]->[3,2,1], [4,5,6]->[6,5,4]
+		expected := [][]float32{{3, 2, 1}, {6, 5, 4}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("flip vertical", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, false, true, false)
+		// Rows reversed: row0<->row1
+		expected := [][]float32{{4, 5, 6}, {1, 2, 3}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("flip both", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, true, true, false)
+		// H then V: [[3,2,1],[6,5,4]] -> [[6,5,4],[3,2,1]]
+		expected := [][]float32{{6, 5, 4}, {3, 2, 1}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("swap XY", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, false, false, true)
+		// Transpose: 3x2 becomes 2x3
+		// [1,2,3]    [1,4]
+		// [4,5,6] -> [2,5]
+		//            [3,6]
+		expected := [][]float32{{1, 4}, {2, 5}, {3, 6}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("flip horizontal then swap XY", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, true, false, true)
+		// H: [[3,2,1],[6,5,4]]
+		// SwapXY:
+		// [3,6]
+		// [2,5]
+		// [1,4]
+		expected := [][]float32{{3, 6}, {2, 5}, {1, 4}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("flip vertical then swap XY", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, false, true, true)
+		// V: [[4,5,6],[1,2,3]]
+		// SwapXY:
+		// [4,1]
+		// [5,2]
+		// [6,3]
+		expected := [][]float32{{4, 1}, {5, 2}, {6, 3}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("all transforms", func(t *testing.T) {
+		grid := copyGrid(original)
+		result := transformThermalGrid(grid, true, true, true)
+		// H: [[3,2,1],[6,5,4]]
+		// V: [[6,5,4],[3,2,1]]
+		// SwapXY:
+		// [6,3]
+		// [5,2]
+		// [4,1]
+		expected := [][]float32{{6, 3}, {5, 2}, {4, 1}}
+		assertGridEqual(t, result, expected)
+	})
+
+	t.Run("empty grid", func(t *testing.T) {
+		result := transformThermalGrid([][]float32{}, true, true, true)
+		if len(result) != 0 {
+			t.Errorf("Expected empty grid, got %v", result)
+		}
+	})
+}
+
+func assertGridEqual(t *testing.T, got, want [][]float32) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Errorf("Grid height mismatch: got %d, want %d", len(got), len(want))
+		return
+	}
+	for y := range got {
+		if len(got[y]) != len(want[y]) {
+			t.Errorf("Row %d width mismatch: got %d, want %d", y, len(got[y]), len(want[y]))
+			return
+		}
+		for x := range got[y] {
+			if got[y][x] != want[y][x] {
+				t.Errorf("Grid[%d][%d] = %f, want %f", y, x, got[y][x], want[y][x])
+			}
+		}
+	}
+}
