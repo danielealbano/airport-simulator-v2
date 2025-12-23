@@ -228,7 +228,7 @@ func TestBuildStateDTO(t *testing.T) {
 	ap := airport.Generate(cfg)
 
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 10, 42, 3600, false, rewCfg)
+	simEnv := env.NewEnv(ap, 10, 42, 3600, false, true, rewCfg)
 
 	state := BuildStateDTO(
 		simEnv, ap,
@@ -273,7 +273,7 @@ func TestBuildStateDTOAgentPositions(t *testing.T) {
 	ap := airport.Generate(cfg)
 
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, true, rewCfg)
 
 	state := BuildStateDTO(
 		simEnv, ap,
@@ -327,7 +327,7 @@ func TestBuildTaskDTO_SecurityEntryQueue(t *testing.T) {
 	ap := airport.Generate(cfg)
 
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, true, rewCfg)
 
 	// Find a security entry node
 	secEntries := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeSecurityEntry)
@@ -369,7 +369,7 @@ func TestBuildTaskDTO_CheckinQueue(t *testing.T) {
 	ap := airport.Generate(cfg)
 
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, true, rewCfg)
 
 	// Find a checkin node
 	checkins := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeCheckin)
@@ -409,7 +409,7 @@ func TestBuildTaskDTO_GateQueue(t *testing.T) {
 	ap := airport.Generate(cfg)
 
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, true, rewCfg)
 
 	// Find a gate node
 	gates := ap.GetNodesByTypeZone(airport.ZoneAirside, airport.NodeGate)
@@ -448,7 +448,7 @@ func TestBuildTaskDTO_NoQueueForWaypoint(t *testing.T) {
 	ap := airport.Generate(cfg)
 
 	rewCfg := config.DefaultRewardCfg()
-	simEnv := env.NewEnv(ap, 5, 42, 3600, false, rewCfg)
+	simEnv := env.NewEnv(ap, 5, 42, 3600, false, true, rewCfg)
 
 	// Find a waypoint node
 	var waypoint int

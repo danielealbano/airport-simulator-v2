@@ -228,6 +228,7 @@ type EpisodeSummaryDTO struct {
 	Episode     int             `json:"episode"`
 	Return      float32         `json:"return"`
 	Phase       string          `json:"phase"`
+	IsEval      bool            `json:"isEval"`
 	Stats       EpisodeStatsDTO `json:"stats"`
 	FinalAgents []AgentDTO      `json:"finalAgents"`
 }

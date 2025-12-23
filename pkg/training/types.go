@@ -46,8 +46,9 @@ type TrainerCfg struct {
 	MaxSimSec      float64
 	DtSec          float64
 	NumAgents      int
-	DepartAfterSec float64
-	WalkPath       bool
+	DepartAfterSec    float64
+	WalkPath          bool
+	WaypointDecisions bool // When true, stop at each waypoint for model query; false = walk to destination
 
 	// DQN
 	Warmup           int
@@ -62,6 +63,12 @@ type TrainerCfg struct {
 	LearningRate     float64
 	HuberDelta       float32 // Pseudo-Huber loss delta (default 1.0)
 	UseGPU           bool    // Use WebGPU backend for training
+
+	// Eval mode
+	EvalOnly     bool    // Run only eval episodes (no training, no replay)
+	EvalEvery    int     // Run eval every N episodes (0 = disabled)
+	EvalEpisodes int     // Number of eval episodes per cycle
+	EvalMinEps   float64 // Minimum epsilon in eval mode (default 0.001 to break ties/loops)
 
 	// Checkpoints
 	SaveEvery int
@@ -78,5 +85,41 @@ type EpisodeResult struct {
 	AvgLoss    float32
 	TrainSteps int
 	Duration   float64 // Episode duration in seconds
+	QValueMin  float32
+	QValueMax  float32
+	QValueAvg  float32
+	IsEval     bool
+}
+
+// QValueStats tracks running Q-value statistics for an episode.
+type QValueStats struct {
+	Min, Max, Sum float32
+	Count         int
+}
+
+// Update adds Q-values from a forward pass to the running statistics.
+// Only legal actions are included in the statistics.
+func (s *QValueStats) Update(qvals []float32, legal []bool) {
+	for i, q := range qvals {
+		if i >= len(legal) || !legal[i] {
+			continue
+		}
+		if s.Count == 0 || q < s.Min {
+			s.Min = q
+		}
+		if s.Count == 0 || q > s.Max {
+			s.Max = q
+		}
+		s.Sum += q
+		s.Count++
+	}
+}
+
+// Avg returns the average Q-value.
+func (s *QValueStats) Avg() float32 {
+	if s.Count == 0 {
+		return 0
+	}
+	return s.Sum / float32(s.Count)
 }
 

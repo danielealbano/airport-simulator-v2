@@ -57,22 +57,63 @@ func (t *Trainer) SetVisualization(vizServer *server.Server, paused *int32, spee
 }
 
 // Run executes the full training loop for the specified number of episodes.
+// Supports eval-only mode (EvalOnly), periodic eval (EvalEvery), and final eval.
 func (t *Trainer) Run(episodes int, phase agent.CurriculumPhase) {
 	for ep := 1; ep <= episodes; ep++ {
-		result := t.runEpisode(ep, phase)
+		// Run training episode (unless eval-only mode)
+		if !t.TrainCfg.EvalOnly {
+			result := t.runEpisode(ep, phase, false)
+			t.logEpisodeResult(result)
 
-		fmt.Printf("ep=%d (total=%d) return=%.3f decisions=%d replay=%d eps=%.3f avgLoss=%.6f duration=%.1fs\n",
-			ep, result.Episode, result.Return, result.Decisions, result.ReplaySize, result.Epsilon, result.AvgLoss, result.Duration)
+			// Save checkpoint
+			if t.TrainCfg.SaveEvery > 0 && ep%t.TrainCfg.SaveEvery == 0 {
+				t.saveCheckpoint(result.Episode, ep, phase)
+			}
+		}
 
-		// Save checkpoint
-		if t.TrainCfg.SaveEvery > 0 && ep%t.TrainCfg.SaveEvery == 0 {
-			t.saveCheckpoint(result.Episode, ep, phase)
+		// Run eval episode(s) if periodic eval enabled or eval-only mode
+		shouldEval := t.TrainCfg.EvalOnly || (t.TrainCfg.EvalEvery > 0 && ep%t.TrainCfg.EvalEvery == 0)
+		if shouldEval {
+			evalEpisodes := t.TrainCfg.EvalEpisodes
+			if evalEpisodes <= 0 {
+				evalEpisodes = 1
+			}
+			for i := 0; i < evalEpisodes; i++ {
+				evalResult := t.runEpisode(ep, phase, true)
+				t.logEpisodeResult(evalResult)
+			}
+		}
+	}
+
+	// Final eval (if eval-every enabled and not in eval-only mode)
+	if t.TrainCfg.EvalEvery > 0 && !t.TrainCfg.EvalOnly {
+		evalEpisodes := t.TrainCfg.EvalEpisodes
+		if evalEpisodes <= 0 {
+			evalEpisodes = 1
+		}
+		for i := 0; i < evalEpisodes; i++ {
+			evalResult := t.runEpisode(episodes, phase, true)
+			t.logEpisodeResult(evalResult)
 		}
 	}
 }
 
-// runEpisode executes a single training episode.
-func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult {
+// logEpisodeResult prints episode results with appropriate formatting.
+func (t *Trainer) logEpisodeResult(result EpisodeResult) {
+	if result.IsEval {
+		fmt.Printf("[EVAL] ep=%d (total=%d) return=%.3f decisions=%d qMin=%.3f qMax=%.3f qAvg=%.3f duration=%.1fs\n",
+			result.Episode-t.StartEpisode, result.Episode, result.Return, result.Decisions,
+			result.QValueMin, result.QValueMax, result.QValueAvg, result.Duration)
+	} else {
+		fmt.Printf("[TRAINING] ep=%d (total=%d) return=%.3f decisions=%d replay=%d eps=%.3f avgLoss=%.6f qMin=%.3f qMax=%.3f qAvg=%.3f duration=%.1fs\n",
+			result.Episode-t.StartEpisode, result.Episode, result.Return, result.Decisions, result.ReplaySize,
+			result.Epsilon, result.AvgLoss, result.QValueMin, result.QValueMax, result.QValueAvg, result.Duration)
+	}
+}
+
+// runEpisode executes a single episode (training or eval).
+// When isEval=true, epsilon=0 (greedy), no replay buffer updates, no training.
+func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase, isEval bool) EpisodeResult {
 	episodeStart := time.Now()
 	totalEp := t.StartEpisode + ep
 
@@ -86,7 +127,7 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 	simEnv := env.NewEnv(
 		ap, t.TrainCfg.NumAgents, t.seed+int64(totalEp*1337),
 		float32(t.TrainCfg.DepartAfterSec),
-		t.TrainCfg.WalkPath, t.RewardCfg,
+		t.TrainCfg.WalkPath, t.TrainCfg.WaypointDecisions, t.RewardCfg,
 	)
 	// Attach grid and path cache to environment
 	simEnv.Grid = grid
@@ -101,15 +142,24 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 		t.VizServer.GetHub().BroadcastSettings(t.VizServer.GetSettings())
 	}
 
-	// Calculate epsilon
-	eps := t.calculateEpsilon(totalEp)
+	// Calculate epsilon: training uses decay schedule, eval uses minimum epsilon
+	// Using a small minimum epsilon (default 0.001) for eval prevents getting stuck when Q-values are equal
+	var eps float32
+	if isEval {
+		eps = float32(t.TrainCfg.EvalMinEps)
+		if eps <= 0 {
+			eps = 0.001 // Default minimum epsilon for eval
+		}
+	} else {
+		eps = t.calculateEpsilon(totalEp)
+	}
 
 	// Run simulation loop
-	epReturn, epDecisions, episodeLosses := t.runSimulationLoop(simEnv, ap, phase, eps, totalEp)
+	epReturn, epDecisions, episodeLosses, qstats := t.runSimulationLoop(simEnv, ap, phase, eps, totalEp, isEval)
 
 	// Broadcast episode completion
 	if t.VizServer != nil {
-		summary := server.BuildEpisodeSummary(simEnv, ap, totalEp, epReturn, phase.String())
+		summary := server.BuildEpisodeSummary(simEnv, ap, totalEp, epReturn, phase.String(), isEval)
 		t.VizServer.GetHub().BroadcastEpisode(summary)
 	}
 
@@ -122,23 +172,30 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase) EpisodeResult 
 		AvgLoss:    computeAvgLoss(episodeLosses),
 		TrainSteps: t.GlobalTrainSteps,
 		Duration:   time.Since(episodeStart).Seconds(),
+		QValueMin:  qstats.Min,
+		QValueMax:  qstats.Max,
+		QValueAvg:  qstats.Avg(),
+		IsEval:     isEval,
 	}
 }
 
 // runSimulationLoop runs the inner simulation tick loop.
+// When isEval=true, skips training steps and replay buffer updates.
 func (t *Trainer) runSimulationLoop(
 	simEnv *env.Env,
 	ap *airport.Airport,
 	phase agent.CurriculumPhase,
 	eps float32,
 	totalEp int,
-) (float32, int, []float32) {
+	isEval bool,
+) (float32, int, []float32, QValueStats) {
 	dt := float32(t.TrainCfg.DtSec)
 	maxT := float32(t.TrainCfg.MaxSimSec)
 
 	epReturn := float32(0)
 	epDecisions := 0
 	episodeLosses := make([]float32, 0)
+	qstats := QValueStats{}
 
 	// Visualization throttling: position updates every 50ms, full state every 500ms
 	lastPositionUpdate := time.Now()
@@ -164,7 +221,7 @@ func (t *Trainer) runSimulationLoop(
 					continue
 				}
 
-				ret, decisions := t.processAgent(a, simEnv, ap, phase, eps, dt)
+				ret, decisions := t.processAgent(a, simEnv, ap, phase, eps, dt, isEval, &qstats)
 				epReturn += ret
 				epDecisions += decisions
 			}
@@ -173,9 +230,11 @@ func (t *Trainer) runSimulationLoop(
 				break
 			}
 
-			// Training step
-			if loss, trained := t.maybeTrainStep(); trained {
-				episodeLosses = append(episodeLosses, loss)
+			// Training step (skip in eval mode)
+			if !isEval {
+				if loss, trained := t.maybeTrainStep(); trained {
+					episodeLosses = append(episodeLosses, loss)
+				}
 			}
 
 			// Broadcast updates mid-batch if enough time has passed
@@ -216,18 +275,20 @@ func (t *Trainer) runSimulationLoop(
 	}
 
 	// Episode end finalization: apply miss penalty to agents who didn't reach phase goal
-	missRet := t.finalizeEpisode(simEnv, ap, phase)
+	missRet := t.finalizeEpisode(simEnv, ap, phase, isEval)
 	epReturn += missRet
 
-	return epReturn, epDecisions, episodeLosses
+	return epReturn, epDecisions, episodeLosses, qstats
 }
 
 // finalizeEpisode applies miss penalty to agents who didn't reach the phase goal by episode end.
 // This is Option A from the curriculum design: episode end (maxSimSec) as the deadline.
+// When isEval=true, skips replay buffer updates.
 func (t *Trainer) finalizeEpisode(
 	simEnv *env.Env,
 	ap *airport.Airport,
 	phase agent.CurriculumPhase,
+	isEval bool,
 ) float32 {
 	missRet := float32(0)
 	penalty := t.RewardCfg.MissFlightPenalty
@@ -245,8 +306,8 @@ func (t *Trainer) finalizeEpisode(
 			a.Score += penalty
 			missRet += penalty
 
-			// Record terminal transition if there's a pending one
-			if a.HasPending {
+			// Record terminal transition if there's a pending one (skip in eval mode)
+			if a.HasPending && !isEval {
 				a.PendingR += penalty
 				t.addTransition(a, simEnv, ap, phase, true)
 			}
@@ -261,6 +322,7 @@ func (t *Trainer) finalizeEpisode(
 const RewardScale = 100.0
 
 // processAgent handles a single agent's tick: rewards, task completion, decisions.
+// When isEval=true, skips replay buffer updates. Tracks Q-values in qstats.
 func (t *Trainer) processAgent(
 	a *agent.Agent,
 	simEnv *env.Env,
@@ -268,6 +330,8 @@ func (t *Trainer) processAgent(
 	phase agent.CurriculumPhase,
 	eps float32,
 	dt float32,
+	isEval bool,
+	qstats *QValueStats,
 ) (float32, int) {
 	ret := float32(0)
 	decisions := 0
@@ -283,20 +347,20 @@ func (t *Trainer) processAgent(
 
 	// Task completion
 	if a.Task.Active && a.Task.RemainSec <= 0 && !a.Walking.Active {
-		taskRet := t.handleTaskCompletion(a, simEnv, ap, phase)
+		taskRet := t.handleTaskCompletion(a, simEnv, ap, phase, isEval)
 		ret += taskRet
 	}
 
 	// Queue abandonment decision
 	if a.IsInQueue() && simEnv.CanAbandonQueue(a) {
-		if abandoned := t.handleQueueDecision(a, simEnv, ap, phase, eps); abandoned {
+		if abandoned := t.handleQueueDecision(a, simEnv, ap, phase, eps, isEval, qstats); abandoned {
 			decisions++
 		}
 	}
 
 	// New decision if idle
 	if a.IsIdle() {
-		t.handleIdleDecision(a, simEnv, ap, phase, eps)
+		t.handleIdleDecision(a, simEnv, ap, phase, eps, isEval, qstats)
 		decisions++
 	}
 
@@ -304,11 +368,13 @@ func (t *Trainer) processAgent(
 }
 
 // handleTaskCompletion processes task completion and builds transition.
+// When isEval=true, skips replay buffer updates.
 func (t *Trainer) handleTaskCompletion(
 	a *agent.Agent,
 	simEnv *env.Env,
 	ap *airport.Airport,
 	phase agent.CurriculumPhase,
+	isEval bool,
 ) float32 {
 	ret := float32(0)
 
@@ -325,6 +391,14 @@ func (t *Trainer) handleTaskCompletion(
 		a.Score += satBonus
 		if a.HasPending {
 			a.PendingR += satBonus
+		}
+
+		// Apply side-effect penalty (drink bumps pee, eat bumps poo)
+		sideEffect := env.SideEffectPenalty(completedAction, a.Needs)
+		ret += sideEffect
+		a.Score += sideEffect
+		if a.HasPending {
+			a.PendingR += sideEffect
 		}
 	}
 
@@ -357,8 +431,14 @@ func (t *Trainer) handleTaskCompletion(
 
 	doneNow := a.Done
 
-	if a.HasPending {
+	// Record transition (skip in eval mode)
+	if a.HasPending && !isEval {
 		t.addTransition(a, simEnv, ap, phase, doneNow)
+	} else if a.HasPending && isEval {
+		// In eval mode, just clear pending state without adding to replay
+		a.HasPending = false
+		a.PendingR = 0
+		a.PendingT = 0
 	}
 
 	return ret
@@ -405,12 +485,15 @@ func phaseGoalReached(a *agent.Agent, phase agent.CurriculumPhase) bool {
 }
 
 // handleQueueDecision handles periodic queue abandonment decisions.
+// When isEval=true, skips replay buffer updates. Tracks Q-values in qstats.
 func (t *Trainer) handleQueueDecision(
 	a *agent.Agent,
 	simEnv *env.Env,
 	ap *airport.Airport,
 	phase agent.CurriculumPhase,
 	eps float32,
+	isEval bool,
+	qstats *QValueStats,
 ) bool {
 	a.QueueTickCounter++
 	if a.QueueTickCounter < agent.QueueDecisionInterval {
@@ -423,6 +506,7 @@ func (t *Trainer) handleQueueDecision(
 	obs := simEnv.Observe(a, legal)
 
 	qvals := t.QNet.Forward(obs)
+	qstats.Update(qvals, legal) // Track Q-values
 	newAct := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
 
 	if agent.Action(newAct) == a.Task.Action {
@@ -442,22 +526,18 @@ func (t *Trainer) handleQueueDecision(
 
 	if a.HasPending {
 		a.PendingR += penalty
-		t.addTransition(a, simEnv, ap, phase, false)
+		if !isEval {
+			t.addTransition(a, simEnv, ap, phase, false)
+		} else {
+			// In eval mode, just clear pending state without adding to replay
+			a.HasPending = false
+			a.PendingR = 0
+			a.PendingT = 0
+		}
 	}
 
-	// Track consecutive waits and apply penalty if threshold exceeded
-	if agent.Action(newAct) == agent.ActWait {
-		a.ConsecutiveWaits++
-		if a.ConsecutiveWaits > t.RewardCfg.ConsecutiveWaitThreshold {
-			waitPenalty := t.RewardCfg.WaitPenalty
-			a.Score += waitPenalty
-			if a.HasPending {
-				a.PendingR += waitPenalty
-			}
-		}
-	} else {
-		a.ConsecutiveWaits = 0
-	}
+	// Track repetition and apply penalty if threshold exceeded
+	t.applyRepetitionPenalty(a, agent.Action(newAct))
 
 	// Start new task
 	t.startNewTask(a, simEnv, ap, agent.Action(newAct), obs, legal)
@@ -469,18 +549,22 @@ func (t *Trainer) handleQueueDecision(
 // handleIdleDecision makes a decision for an idle agent.
 // Records a transition for every decision point (including intermediate waypoints)
 // so the model learns the value of continuing toward a destination from each state.
+// When isEval=true, skips replay buffer updates. Tracks Q-values in qstats.
 func (t *Trainer) handleIdleDecision(
 	a *agent.Agent,
 	simEnv *env.Env,
 	ap *airport.Airport,
 	phase agent.CurriculumPhase,
 	eps float32,
+	isEval bool,
+	qstats *QValueStats,
 ) {
 	checker := t.makeChecker(a, simEnv, ap, phase)
 	legal := agent.LegalActions(a, checker)
 	obs := simEnv.Observe(a, legal)
 
 	qvals := t.QNet.Forward(obs)
+	qstats.Update(qvals, legal) // Track Q-values
 	act := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
 	targetNode := simEnv.ChooseTargetForAction(a, agent.Action(act))
 
@@ -510,25 +594,21 @@ func (t *Trainer) handleIdleDecision(
 			agent.Action(act).String(), targetNode, a.PosNode))
 	}
 
-	// Track consecutive waits and apply penalty if threshold exceeded
-	if agent.Action(act) == agent.ActWait {
-		a.ConsecutiveWaits++
-		if a.ConsecutiveWaits > t.RewardCfg.ConsecutiveWaitThreshold {
-			penalty := t.RewardCfg.WaitPenalty
-			a.Score += penalty
-			if a.HasPending {
-				a.PendingR += penalty
-			}
-		}
-	} else {
-		// Reset consecutive wait counter when any other action is chosen
-		a.ConsecutiveWaits = 0
-	}
+	// Track repetition and apply penalty if threshold exceeded
+	t.applyRepetitionPenalty(a, agent.Action(act))
 
 	// Record transition for every decision point (including continuations)
 	// This ensures the model learns the value of each state-action pair
+	// Skip in eval mode
 	if a.HasPending {
-		t.addTransition(a, simEnv, ap, phase, false)
+		if !isEval {
+			t.addTransition(a, simEnv, ap, phase, false)
+		} else {
+			// In eval mode, just clear pending state without adding to replay
+			a.HasPending = false
+			a.PendingR = 0
+			a.PendingT = 0
+		}
 	}
 
 	t.startNewTask(a, simEnv, ap, agent.Action(act), obs, legal)
@@ -618,6 +698,26 @@ func (t *Trainer) addTransition(
 	a.HasPending = false
 	a.PendingR = 0
 	a.PendingT = 0
+}
+
+// applyRepetitionPenalty tracks consecutive same-action and applies penalty if threshold exceeded.
+// Uses BaseAction() so choice variants (e.g., food_0, food_1, food_2) count as the same action type.
+func (t *Trainer) applyRepetitionPenalty(a *agent.Agent, act agent.Action) {
+	currentBase := act.BaseAction()
+
+	if currentBase == a.LastActionType {
+		a.ConsecutiveSameAction++
+		if a.ConsecutiveSameAction > t.RewardCfg.RepetitionThreshold {
+			penalty := t.RewardCfg.RepetitionPenalty
+			a.Score += penalty
+			if a.HasPending {
+				a.PendingR += penalty
+			}
+		}
+	} else {
+		a.ConsecutiveSameAction = 1 // First occurrence of this action type
+		a.LastActionType = currentBase
+	}
 }
 
 // makeChecker creates a LegalActionsChecker for the agent.

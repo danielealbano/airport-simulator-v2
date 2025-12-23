@@ -49,6 +49,15 @@ type Needs struct {
 	PeeUrgency   float32
 	PooUrgency   float32
 	TiredUrgency float32
+
+	// Velocity (change per tick, for temporal awareness in observations)
+	HungerVel float32
+	ThirstVel float32
+	PeeVel    float32
+	PooVel    float32
+	TiredVel  float32
+	SocialVel float32
+	PanicVel  float32
 }
 
 // NeedsCount is the number of needs tracked.
@@ -285,8 +294,9 @@ type Agent struct {
 	QueueTickCounter int // Ticks since last queue decision point
 	InQueueNode      int // Node ID of current queue (-1 if not in queue)
 
-	// Consecutive wait tracking (for penalty in Gate/Full phases)
-	ConsecutiveWaits int // Number of consecutive wait actions
+	// Repetition tracking - penalizes spamming the same action type
+	ConsecutiveSameAction int    // Count of consecutive same action type
+	LastActionType        Action // Base action of last decision (for repetition tracking)
 
 	// Intended destination for continuous waypoint decisions
 	// Preserved across decision points to enable path continuation
@@ -294,6 +304,9 @@ type Agent struct {
 	IntendedAction      Action  // Action to perform when arriving at destination
 	IntendedDistance    float32 // Normalized distance to target when decision was made
 	IntendedQueueLen    float32 // Normalized queue length seen when decision was made
+
+	// Action history for temporal awareness
+	History ActionHistory
 
 	// For DQN training
 	LastObs    []float32
@@ -350,3 +363,127 @@ func (a *Agent) MarkDebugLogsSent() {
 
 // QueueDecisionInterval is the number of ticks between queue abandonment decisions.
 const QueueDecisionInterval = 5
+
+// ActionHistory tracks timing and frequency of actions for temporal awareness.
+type ActionHistory struct {
+	// Tier 1: Full history (Drink, Pee, Food, Poo, Bench)
+	LastDrinkSec float32
+	LastPeeSec   float32
+	LastFoodSec  float32
+	LastPooSec   float32
+	LastBenchSec float32
+
+	// Tier 2: Just timeSince (Social, Calm, Smoke)
+	LastSocialSec float32
+	LastCalmSec   float32
+	LastSmokeSec  float32
+
+	// Queue abandonment tracking
+	LastAbandonSec float32
+	AbandonEvents  []float32 // timestamps of abandons
+
+	// Event log for counting recent actions
+	Events []ActionEvent
+}
+
+// ActionEvent records a single action occurrence for counting.
+type ActionEvent struct {
+	Action Action
+	AtSec  float32
+}
+
+// Normalization windows by action type
+const (
+	TimeSinceWindowDrink = 600.0  // 10 min - drink affects pee quickly
+	TimeSinceWindowLong  = 1800.0 // 30 min - for pee/poo/food/bench/social/calm
+	TimeSinceWindowSmoke = 600.0  // 10 min - smokers need frequent breaks
+)
+
+// RecordAction records a completed action in the history.
+func (h *ActionHistory) RecordAction(act Action, nowSec float32) {
+	base := act.BaseAction()
+	switch base {
+	case ActDrink_0:
+		h.LastDrinkSec = nowSec
+	case ActPee_0:
+		h.LastPeeSec = nowSec
+	case ActFood_0:
+		h.LastFoodSec = nowSec
+	case ActPoo_0:
+		h.LastPooSec = nowSec
+	case ActBench_0:
+		h.LastBenchSec = nowSec
+	case ActSocial_0:
+		h.LastSocialSec = nowSec
+	case ActCalm_0:
+		h.LastCalmSec = nowSec
+	case ActSmoke_0:
+		h.LastSmokeSec = nowSec
+	}
+	h.Events = append(h.Events, ActionEvent{Action: base, AtSec: nowSec})
+	h.pruneOldEvents(nowSec - TimeSinceWindowLong) // Keep 30 min of history
+}
+
+// pruneOldEvents removes events older than cutoff.
+func (h *ActionHistory) pruneOldEvents(cutoff float32) {
+	kept := h.Events[:0]
+	for _, e := range h.Events {
+		if e.AtSec >= cutoff {
+			kept = append(kept, e)
+		}
+	}
+	h.Events = kept
+}
+
+// CountRecent counts actions of the given type within windowSec seconds.
+func (h *ActionHistory) CountRecent(act Action, nowSec, windowSec float32) int {
+	count := 0
+	for _, e := range h.Events {
+		if e.Action == act && nowSec-e.AtSec <= windowSec {
+			count++
+		}
+	}
+	return count
+}
+
+// TimeSinceNorm returns normalized time since last action (0=just did, 1=long ago).
+func TimeSinceNorm(lastSec, nowSec, windowSec float32) float32 {
+	if lastSec < 0 {
+		return 1.0 // Never done
+	}
+	elapsed := nowSec - lastSec
+	if elapsed >= windowSec {
+		return 1.0
+	}
+	return elapsed / windowSec
+}
+
+// RecordAbandon records a queue abandonment in the history.
+func (h *ActionHistory) RecordAbandon(nowSec float32) {
+	h.LastAbandonSec = nowSec
+	h.AbandonEvents = append(h.AbandonEvents, nowSec)
+	// Prune old abandon events (older than 10 min)
+	h.pruneOldAbandons(nowSec - TimeSinceWindowDrink)
+}
+
+// pruneOldAbandons removes abandon events older than cutoff.
+func (h *ActionHistory) pruneOldAbandons(cutoff float32) {
+	kept := h.AbandonEvents[:0]
+	for _, t := range h.AbandonEvents {
+		if t >= cutoff {
+			kept = append(kept, t)
+		}
+	}
+	h.AbandonEvents = kept
+}
+
+// CountAbandons counts queue abandons within windowSec seconds.
+func (h *ActionHistory) CountAbandons(nowSec, windowSec float32) int {
+	count := 0
+	for _, t := range h.AbandonEvents {
+		if nowSec-t <= windowSec {
+			count++
+		}
+	}
+	return count
+}

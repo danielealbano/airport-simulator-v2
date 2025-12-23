@@ -69,15 +69,20 @@ function App() {
         <div className="hidden md:flex items-center gap-2 relative">
           <span className="text-xs text-[var(--text-secondary)]">History:</span>
           {recentEpisodes.length > 0 ? (
-            recentEpisodes.map((ep) => (
+            recentEpisodes.map((ep, index) => (
               <button
-                key={ep.episode}
+                key={`${ep.episode}-${ep.isEval ? 'eval' : 'train'}-${index}`}
                 onClick={() => setSelectedEpisode(ep)}
                 className={`text-xs font-mono px-1.5 py-0.5 rounded cursor-pointer hover:opacity-80 transition-opacity ${
-                  ep.return >= 0 ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'
+                  ep.isEval
+                    ? 'bg-purple-500/20 text-purple-400 ring-1 ring-purple-500/30'
+                    : ep.return >= 0
+                      ? 'bg-green-500/20 text-green-400'
+                      : 'bg-red-500/20 text-red-400'
                 }`}
-                title={`Episode ${ep.episode}: ${ep.return.toFixed(2)} - Click to view details`}
+                title={`${ep.isEval ? '[EVAL] ' : ''}Episode ${ep.episode}: ${ep.return.toFixed(2)} - Click to view details`}
               >
+                {ep.isEval && <span className="mr-0.5">E</span>}
                 {ep.return >= 0 ? '+' : ''}{ep.return.toFixed(1)}
               </button>
             ))

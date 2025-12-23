@@ -419,9 +419,10 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Wait is only legal in Full phase
+	// Wait is only legal in Full phase AND not outside the airport
 	// In Checkin/Security/Gate phases, agent must make progress (no idle waiting)
-	if checker.Phase == PhaseFull {
+	// Outside the airport, agent must enter (no waiting at drop-off)
+	if checker.Phase == PhaseFull && agent.Zone != airport.ZoneOutside {
 		legal[ActWait] = true
 	}
 

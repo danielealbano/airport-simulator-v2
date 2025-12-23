@@ -140,3 +140,21 @@ func SatisfactionBonus(act agent.Action, needBefore float32, cfg config.RewardCf
 	urgency := (needBefore - rewardThreshold) / (1.0 - rewardThreshold)
 	return cfg.SatisfactionBonusPerUnit * urgency * urgency
 }
+
+// SideEffectPenalty returns penalty for actions that increase already-high needs.
+// Drink bumps pee (+25%), eat bumps poo (+15%) - penalize if target need is elevated.
+// This provides immediate feedback to prevent the drink->pee incident loop.
+func SideEffectPenalty(act agent.Action, needs agent.Needs) float32 {
+	const threshold = 0.40
+	switch act.BaseAction() {
+	case agent.ActDrink_0:
+		if needs.Pee > threshold {
+			return -8.0 * needs.Pee // -3.2 to -8.0
+		}
+	case agent.ActFood_0:
+		if needs.Poo > threshold {
+			return -5.0 * needs.Poo // -2.0 to -5.0
+		}
+	}
+	return 0
+}

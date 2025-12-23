@@ -128,8 +128,8 @@ func TestEpsilonGreedy_Exploitation(t *testing.T) {
 }
 
 func TestObsSize(t *testing.T) {
-	// Verify observation size: 37 (self + thermal + consecutive waits) + 30 actions × 8 dims = 277
-	expected := 37 + 30*8
+	// Verify observation size: 98 (self + one-hot prevAction + history + abandon) + 30 actions × 8 dims = 338
+	expected := 98 + 30*8
 	if env.ObsSize != expected {
 		t.Errorf("ObsSize should be %d, got %d", expected, env.ObsSize)
 	}

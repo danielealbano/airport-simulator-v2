@@ -30,9 +30,9 @@ export function HistoryPanel({ episodes, onSelectEpisode, onClose }: HistoryPane
           </div>
         ) : (
           <div className="divide-y divide-[var(--bg-tertiary)]">
-            {sortedEpisodes.map((ep) => (
+            {sortedEpisodes.map((ep, index) => (
               <button
-                key={ep.episode}
+                key={`${ep.episode}-${ep.isEval ? 'eval' : 'train'}-${index}`}
                 onClick={() => onSelectEpisode(ep)}
                 className="w-full px-3 py-2 flex items-center justify-between hover:bg-[var(--bg-tertiary)] transition-colors text-left"
               >
@@ -40,6 +40,15 @@ export function HistoryPanel({ episodes, onSelectEpisode, onClose }: HistoryPane
                   <span className="text-sm font-mono text-[var(--text-secondary)]">
                     #{ep.episode}
                   </span>
+                  {ep.isEval ? (
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-400 font-medium">
+                      EVAL
+                    </span>
+                  ) : (
+                    <span className="text-xs px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-400">
+                      TRAIN
+                    </span>
+                  )}
                   <span className="text-xs px-1.5 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)]">
                     {ep.phase}
                   </span>

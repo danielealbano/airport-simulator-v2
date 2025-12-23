@@ -321,8 +321,7 @@ func TestKNNModeGeneration(t *testing.T) {
 	cfg.Seed = 42
 	cfg.WaypointMode = WaypointModeKNN
 	cfg.KNNNeighbors = 5
-	cfg.MinWaypointsLandside = 200
-	cfg.MinWaypointsAirside = 200
+	// Use defaults (100 per zone)
 
 	result := GenerateWithGrid(cfg)
 	ap := result.Airport
@@ -336,14 +335,14 @@ func TestKNNModeGeneration(t *testing.T) {
 		t.Fatal("Grid should not be nil")
 	}
 
-	// Node count should be much less than grid mode (~400 vs ~3000)
+	// Node count should be much less than grid mode (~200+ vs ~3000)
 	if len(ap.Nodes) > 1000 {
 		t.Errorf("KNN mode should have sparse nodes, got %d", len(ap.Nodes))
 	}
 
-	// But still have minimum count
-	if len(ap.Nodes) < 400 {
-		t.Errorf("KNN mode should have at least ~400 nodes, got %d", len(ap.Nodes))
+	// But still have minimum count (~100 per zone + drops/entrances)
+	if len(ap.Nodes) < 200 {
+		t.Errorf("KNN mode should have at least ~200 nodes, got %d", len(ap.Nodes))
 	}
 }
 
@@ -351,8 +350,7 @@ func TestKNNModeMinimumWaypoints(t *testing.T) {
 	cfg := DefaultGenerateCfg()
 	cfg.Seed = 42
 	cfg.WaypointMode = WaypointModeKNN
-	cfg.MinWaypointsLandside = 200
-	cfg.MinWaypointsAirside = 200
+	// Use defaults (100 per zone)
 
 	result := GenerateWithGrid(cfg)
 	ap := result.Airport

@@ -394,6 +394,39 @@ func TestAction_TargetNodeType_ChoiceActions(t *testing.T) {
 	}
 }
 
+func TestLegalActions_WaitNotLegalOutside(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+
+	// Agent outside at drop-off should NOT be able to wait (must enter airport)
+	a := &Agent{Zone: airport.ZoneOutside, Stage: StageToEntrance}
+	checker := &LegalActionsChecker{Airport: ap, Phase: PhaseFull}
+	legal := LegalActions(a, checker)
+
+	if legal[ActWait] {
+		t.Error("ActWait should NOT be legal in ZoneOutside (must enter airport)")
+	}
+	if !legal[ActEnterAirport] {
+		t.Error("ActEnterAirport should be legal in outside zone")
+	}
+
+	// But wait IS legal inside the airport (landside)
+	a.Zone = airport.ZoneLandside
+	a.Stage = StageToCheckin
+	legal = LegalActions(a, checker)
+	if !legal[ActWait] {
+		t.Error("ActWait should be legal in ZoneLandside during PhaseFull")
+	}
+
+	// And wait IS legal inside the airport (airside)
+	a.Zone = airport.ZoneAirside
+	a.Stage = StageToGate
+	legal = LegalActions(a, checker)
+	if !legal[ActWait] {
+		t.Error("ActWait should be legal in ZoneAirside during PhaseFull")
+	}
+}
+
 func TestLegalActions_StageActions(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)

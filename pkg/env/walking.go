@@ -83,6 +83,28 @@ func (e *Env) continueWalking(a *agent.Agent, toNode int, act agent.Action) {
 			return
 		}
 		totalDist = e.PathCache.Distance(a.PosNode, toNode)
+	} else if e.Airport.Dist != nil {
+		// KNN mode: use precomputed distances and compute path via Dijkstra
+		totalDist = e.Airport.Distance(a.PosNode, toNode)
+		if math.IsInf(float64(totalDist), 1) {
+			a.LogDebug(e.NowSec, fmt.Sprintf("continue walk FAILED: unreachable from %d to %d", a.PosNode, toNode))
+			a.IntendedDestination = -1
+			a.IntendedAction = agent.ActNone
+			a.IntendedDistance = 0
+			a.IntendedQueueLen = 0
+			return
+		}
+		if e.WalkPath {
+			path = e.Airport.ShortestPath(a.PosNode, toNode)
+			if path == nil || len(path) < 2 {
+				a.LogDebug(e.NowSec, fmt.Sprintf("continue walk FAILED: no path from %d to %d", a.PosNode, toNode))
+				a.IntendedDestination = -1
+				a.IntendedAction = agent.ActNone
+				a.IntendedDistance = 0
+				a.IntendedQueueLen = 0
+				return
+			}
+		}
 	} else if e.Grid != nil {
 		totalDist = e.Grid.ManhattanDistance(a.PosNode, toNode)
 		path = nil // Will use direct mode
@@ -236,10 +258,19 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 				return
 			}
 
-			// STOP at intermediate waypoint - let agent reconsider at next decision point
-			// Clear walking state but preserve intended destination
-			a.Walking = agent.WalkState{}
-			a.LogDebug(e.NowSec, fmt.Sprintf("waypoint reached: node %d (decision point)", nextNode))
+			// Intermediate waypoint behavior
+			if e.WaypointDecisions {
+				// STOP at waypoint - let agent reconsider at next decision point
+				a.Walking = agent.WalkState{}
+				a.LogDebug(e.NowSec, fmt.Sprintf("waypoint reached: node %d (decision point)", nextNode))
+			} else {
+				// Continue walking to next segment without stopping
+				nextNextNode := a.Walking.Path[a.Walking.PathIdx+1]
+				a.Walking.FromNode = nextNode
+				a.Walking.ToNode = nextNextNode
+				a.Walking.Progress = 0
+				a.Walking.SegmentLen = e.segmentDist(nextNode, nextNextNode)
+			}
 		}
 	} else {
 		// Direct mode: single segment from start to end

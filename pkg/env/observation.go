@@ -25,9 +25,9 @@ const (
 
 // Observation dimensions
 const (
-	SelfDim   = 37                                    // Dimensions for self entity (includes intent context + consecutive waits)
+	SelfDim   = 98                                    // Dimensions for self entity: 44 base - 1 prevAction + 30 one-hot + 23 history + 2 abandon
 	ActionDim = 8                                     // Dimensions per action entity (+1 for visibility level)
-	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 37 + 30*8 = 277
+	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 98 + 30*8 = 338
 )
 
 // Observation normalization constants
@@ -37,7 +37,7 @@ const (
 	MaxQueueWaitSec       = 300.0 // Maximum queue wait time (5 minutes) for normalization
 	MaxServiceTimeSec     = 300.0 // Maximum service time (5 minutes) for normalization
 	MaxTempDeviation      = 10.0  // Maximum temperature deviation for normalization
-	MaxConsecutiveWaits   = 10.0  // Maximum consecutive waits for normalization
+	MaxConsecutiveRepeats = 10.0  // Maximum consecutive same-action repeats for normalization
 )
 
 // Observe generates the observation vector for an agent.
@@ -59,7 +59,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		}
 	}
 
-	// === Self entity features (36 dims) ===
+	// === Self entity features (44 dims) ===
 
 	// Needs (8)
 	hunger := a.Needs.Hunger
@@ -70,6 +70,16 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	social := a.Needs.Social
 	panic := a.Needs.Panic
 	smoke := a.Needs.Smoke
+
+	// Need velocities (7) - scaled by 100 and clamped to [-1, 1] for normalization
+	// Velocities are small (e.g., 0.0003/sec), so we scale them up
+	hungerVel := util.Clamp32(a.Needs.HungerVel*100, -1, 1)
+	thirstVel := util.Clamp32(a.Needs.ThirstVel*100, -1, 1)
+	peeVel := util.Clamp32(a.Needs.PeeVel*100, -1, 1)
+	pooVel := util.Clamp32(a.Needs.PooVel*100, -1, 1)
+	tiredVel := util.Clamp32(a.Needs.TiredVel*100, -1, 1)
+	socialVel := util.Clamp32(a.Needs.SocialVel*100, -1, 1)
+	panicVel := util.Clamp32(a.Needs.PanicVel*100, -1, 1)
 
 	// Urgency (3)
 	peeUrgency := a.Needs.PeeUrgency
@@ -116,12 +126,12 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		inQueue = 1
 		pos := e.QueuePosition(a)
 		if pos >= 0 {
-			queuePos = util.Clamp01(float32(pos) / MaxQueueLenNorm)
+			queuePos = float32(pos) / MaxQueueLenNorm
 		}
-		queueWaited = util.Clamp01(e.QueueWaitedSec(a) / MaxQueueWaitSec)
+		queueWaited = e.QueueWaitedSec(a) / MaxQueueWaitSec
 	}
 	smokerLevel := a.Profile.SmokerLevel
-	consecutiveWaitsNorm := util.Clamp01(float32(a.ConsecutiveWaits) / MaxConsecutiveWaits)
+	consecutiveRepeatsNorm := float32(a.ConsecutiveSameAction) / MaxConsecutiveRepeats
 
 	// Buffer (4): time_buffer, local_occupancy, current_temp, comfort_deviation
 	distToGate := e.distance(a.PosNode, a.GateNode)
@@ -132,7 +142,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	timeRemaining := a.DepartAtSec - e.NowSec
 	timeBuffer := timeRemaining - etaToGate
 	bufferNorm := util.Clamp01((timeBuffer + BoardingWindowSec) / (2 * BoardingWindowSec))
-	localOcc := util.Clamp01(float32(e.Queues.Occupancy(a.PosNode)) / MaxQueueLenNorm)
+	localOcc := float32(e.Queues.Occupancy(a.PosNode)) / MaxQueueLenNorm
 
 	// Thermal features
 	currentTemp := e.getTemperature(a.PosNode)
@@ -141,22 +151,65 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		comfortTemp = 21.0 // Default comfort temp
 	}
 	tempDeviation := currentTemp - comfortTemp
-	tempDeviationNorm := util.Clamp01((tempDeviation + MaxTempDeviation) / (2 * MaxTempDeviation))
-	thermalDiscomfort := util.Clamp01(util.Abs(tempDeviation) / MaxTempDeviation * a.Profile.ThermalSensitivity)
+	tempDeviationNorm := (tempDeviation + MaxTempDeviation) / (2 * MaxTempDeviation)
+	thermalDiscomfort := util.Abs(tempDeviation) / MaxTempDeviation * a.Profile.ThermalSensitivity
 
-	// Intent context (4 dims): previous action, stored distance, stored queue len, is_continuing
-	prevActionNorm := float32(0)
-	if a.IntendedAction != agent.ActNone {
-		prevActionNorm = float32(a.IntendedAction) / float32(agent.ActionCount-1)
-	}
-	prevDistNorm := a.IntendedDistance   // Already normalized when stored
-	prevQueueNorm := a.IntendedQueueLen  // Already normalized when stored
+	// Intent context (3 dims): stored distance, stored queue len, is_continuing
+	prevDistNorm := a.IntendedDistance  // Already normalized when stored
+	prevQueueNorm := a.IntendedQueueLen // Already normalized when stored
 	isContinuing := float32(0)
 	if a.Walking.Active && a.IntendedDestination >= 0 {
 		isContinuing = 1
 	}
 
-	writeSelf([]float32{
+	// One-hot encode previous action (30 dims)
+	prevActionOneHot := make([]float32, agent.ActionCount)
+	if a.IntendedAction != agent.ActNone && int(a.IntendedAction) < agent.ActionCount {
+		prevActionOneHot[int(a.IntendedAction)] = 1.0
+	}
+
+	// Action history features (23 dims)
+	// Tier 1: Drink (4) - 10 min window
+	timeSinceDrink := agent.TimeSinceNorm(a.History.LastDrinkSec, e.NowSec, agent.TimeSinceWindowDrink)
+	drinksLast60s := util.Clamp01(float32(a.History.CountRecent(agent.ActDrink_0, e.NowSec, 60)) / 3.0)
+	drinksLast300s := util.Clamp01(float32(a.History.CountRecent(agent.ActDrink_0, e.NowSec, 300)) / 5.0)
+	drinksLast600s := util.Clamp01(float32(a.History.CountRecent(agent.ActDrink_0, e.NowSec, 600)) / 8.0)
+
+	// Tier 1: Pee (4) - 30 min window
+	timeSincePee := agent.TimeSinceNorm(a.History.LastPeeSec, e.NowSec, agent.TimeSinceWindowLong)
+	peesLast60s := util.Clamp01(float32(a.History.CountRecent(agent.ActPee_0, e.NowSec, 60)) / 2.0)
+	peesLast300s := util.Clamp01(float32(a.History.CountRecent(agent.ActPee_0, e.NowSec, 300)) / 3.0)
+	peesLast600s := util.Clamp01(float32(a.History.CountRecent(agent.ActPee_0, e.NowSec, 600)) / 4.0)
+
+	// Tier 1: Food (4) - 30 min window
+	timeSinceFood := agent.TimeSinceNorm(a.History.LastFoodSec, e.NowSec, agent.TimeSinceWindowLong)
+	foodsLast60s := util.Clamp01(float32(a.History.CountRecent(agent.ActFood_0, e.NowSec, 60)) / 2.0)
+	foodsLast300s := util.Clamp01(float32(a.History.CountRecent(agent.ActFood_0, e.NowSec, 300)) / 3.0)
+	foodsLast600s := util.Clamp01(float32(a.History.CountRecent(agent.ActFood_0, e.NowSec, 600)) / 4.0)
+
+	// Tier 1: Poo (4) - 30 min window
+	timeSincePoo := agent.TimeSinceNorm(a.History.LastPooSec, e.NowSec, agent.TimeSinceWindowLong)
+	poosLast60s := util.Clamp01(float32(a.History.CountRecent(agent.ActPoo_0, e.NowSec, 60)) / 2.0)
+	poosLast300s := util.Clamp01(float32(a.History.CountRecent(agent.ActPoo_0, e.NowSec, 300)) / 2.0)
+	poosLast600s := util.Clamp01(float32(a.History.CountRecent(agent.ActPoo_0, e.NowSec, 600)) / 3.0)
+
+	// Tier 1: Bench (4) - 30 min window
+	timeSinceBench := agent.TimeSinceNorm(a.History.LastBenchSec, e.NowSec, agent.TimeSinceWindowLong)
+	benchsLast60s := util.Clamp01(float32(a.History.CountRecent(agent.ActBench_0, e.NowSec, 60)) / 2.0)
+	benchsLast300s := util.Clamp01(float32(a.History.CountRecent(agent.ActBench_0, e.NowSec, 300)) / 3.0)
+	benchsLast600s := util.Clamp01(float32(a.History.CountRecent(agent.ActBench_0, e.NowSec, 600)) / 4.0)
+
+	// Tier 2: Social, Calm, Smoke (1 each = 3)
+	timeSinceSocial := agent.TimeSinceNorm(a.History.LastSocialSec, e.NowSec, agent.TimeSinceWindowLong)
+	timeSinceCalm := agent.TimeSinceNorm(a.History.LastCalmSec, e.NowSec, agent.TimeSinceWindowLong)
+	timeSinceSmoke := agent.TimeSinceNorm(a.History.LastSmokeSec, e.NowSec, agent.TimeSinceWindowSmoke)
+
+	// Queue abandonment awareness (2 dims) - 10 min window
+	timeSinceAbandon := agent.TimeSinceNorm(a.History.LastAbandonSec, e.NowSec, agent.TimeSinceWindowDrink)
+	abandonsLast600s := util.Clamp01(float32(a.History.CountAbandons(e.NowSec, 600)) / 5.0)
+
+	// Build self entity observation (98 dims)
+	selfObs := []float32{
 		// Needs (8)
 		hunger,
 		thirst,
@@ -166,6 +219,14 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		social,
 		panic,
 		smoke,
+		// Need velocities (7)
+		hungerVel,
+		thirstVel,
+		peeVel,
+		pooVel,
+		tiredVel,
+		socialVel,
+		panicVel,
 		// Urgency (3)
 		peeUrgency,
 		pooUrgency,
@@ -189,18 +250,40 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		queuePos,
 		queueWaited,
 		smokerLevel,
-		consecutiveWaitsNorm,
+		consecutiveRepeatsNorm,
 		// Buffer + Thermal (4)
 		bufferNorm,
 		localOcc,
 		tempDeviationNorm,
 		thermalDiscomfort,
-		// Intent context (4)
-		prevActionNorm,
-		prevDistNorm,
-		prevQueueNorm,
-		isContinuing,
-	})
+	}
+
+	// Append one-hot prevAction (30 dims)
+	selfObs = append(selfObs, prevActionOneHot...)
+
+	// Append intent context (3 dims)
+	selfObs = append(selfObs, prevDistNorm, prevQueueNorm, isContinuing)
+
+	// Append history features (23 dims)
+	selfObs = append(selfObs,
+		// Drink (4)
+		timeSinceDrink, drinksLast60s, drinksLast300s, drinksLast600s,
+		// Pee (4)
+		timeSincePee, peesLast60s, peesLast300s, peesLast600s,
+		// Food (4)
+		timeSinceFood, foodsLast60s, foodsLast300s, foodsLast600s,
+		// Poo (4)
+		timeSincePoo, poosLast60s, poosLast300s, poosLast600s,
+		// Bench (4)
+		timeSinceBench, benchsLast60s, benchsLast300s, benchsLast600s,
+		// Social, Calm, Smoke (3)
+		timeSinceSocial, timeSinceCalm, timeSinceSmoke,
+	)
+
+	// Append queue abandonment features (2 dims)
+	selfObs = append(selfObs, timeSinceAbandon, abandonsLast600s)
+
+	writeSelf(selfObs)
 
 	// === Action candidate entities (30 actions × 8 dims each) ===
 	for actIdx := 0; actIdx < agent.ActionCount; actIdx++ {
@@ -221,34 +304,34 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		queueLenNorm := float32(0)
 		if visibility >= VisibilityQueue && target >= 0 {
 			queueLen := float32(e.Queues.Occupancy(target))
-			queueLenNorm = util.Clamp01(queueLen / MaxQueueLenNorm)
+			queueLenNorm = queueLen / MaxQueueLenNorm
 		}
 
 		// 3. Service time - only visible within HopsFullInfo
 		serviceTimeNorm := float32(0)
 		if visibility >= VisibilityFull {
-		serviceTime := act.ServiceTimeSec()
-		if target >= 0 && target < len(e.Airport.Nodes) {
-			node := e.Airport.Nodes[target]
-			if node.BaseServiceSec > 0 {
-				serviceTime = node.BaseServiceSec
+			serviceTime := act.ServiceTimeSec()
+			if target >= 0 && target < len(e.Airport.Nodes) {
+				node := e.Airport.Nodes[target]
+				if node.BaseServiceSec > 0 {
+					serviceTime = node.BaseServiceSec
+				}
 			}
-		}
-			serviceTimeNorm = util.Clamp01(serviceTime / MaxServiceTimeSec)
+			serviceTimeNorm = serviceTime / MaxServiceTimeSec
 		}
 
 		// 4. Total time - only visible within HopsFullInfo
 		totalTimeNorm := float32(0)
 		if visibility >= VisibilityFull && target >= 0 {
-		walkTime := d / WalkingSpeedMps
+			walkTime := d / WalkingSpeedMps
 			queueLen := float32(e.Queues.Occupancy(target))
-		queueWaitTime := queueLen * 30.0 // ~30s per person in queue
+			queueWaitTime := queueLen * 30.0 // ~30s per person in queue
 			serviceTime := act.ServiceTimeSec()
 			if target < len(e.Airport.Nodes) && e.Airport.Nodes[target].BaseServiceSec > 0 {
 				serviceTime = e.Airport.Nodes[target].BaseServiceSec
 			}
-		totalTime := walkTime + queueWaitTime + serviceTime
-			totalTimeNorm = util.Clamp01(totalTime / (5 * 60))
+			totalTime := walkTime + queueWaitTime + serviceTime
+			totalTimeNorm = totalTime / (5 * 60)
 		}
 
 		// 5. Is legal
@@ -268,7 +351,7 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 		if visibility >= VisibilityQueue && target >= 0 {
 			targetTemp := e.getTemperature(target)
 			targetTempDev := targetTemp - comfortTemp
-			targetTempNorm = util.Clamp01((targetTempDev + MaxTempDeviation) / (2 * MaxTempDeviation))
+			targetTempNorm = (targetTempDev + MaxTempDeviation) / (2 * MaxTempDeviation)
 		}
 
 		writeAction(actIdx, []float32{

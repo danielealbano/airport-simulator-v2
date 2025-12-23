@@ -98,6 +98,9 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 		}
 	}
 
+	// Record action in history for temporal awareness
+	a.History.RecordAction(a.Task.Action, e.NowSec)
+
 	// Handle choice actions via base action
 	baseAct := a.Task.Action.BaseAction()
 	switch baseAct {

@@ -51,6 +51,12 @@ func main() {
 		resume    = flag.Bool("resume", false, "auto-load latest checkpoint and continue training")
 		saveEvery = flag.Int("save-every", 25, "save model every N episodes")
 
+		// Eval mode
+		evalOnly     = flag.Bool("eval", false, "run in eval-only mode (no training, no replay)")
+		evalEvery    = flag.Int("eval-every", 0, "run eval every N episodes (0=disabled)")
+		evalEpisodes = flag.Int("eval-episodes", 1, "number of eval episodes per cycle")
+		evalMinEps   = flag.Float64("eval-min-eps", 0.001, "minimum epsilon in eval mode (prevents stuck agents)")
+
 		// Airport generation - Grid dimensions (in meters/cells)
 		zOutW  = flag.Int("zoutw", 15, "outside zone width in cells")
 		zOutH  = flag.Int("zouth", 30, "outside zone height in cells")
@@ -89,8 +95,8 @@ func main() {
 		// Waypoint mode
 		waypointMode         = flag.String("waypoint-mode", "grid", "waypoint mode: grid|knn")
 		knnK                 = flag.Int("knn-k", 5, "k-nearest neighbors for knn mode")
-		minWaypointsLandside = flag.Int("min-waypoints-landside", 200, "minimum waypoints in landside zone (knn mode)")
-		minWaypointsAirside  = flag.Int("min-waypoints-airside", 200, "minimum waypoints in airside zone (knn mode)")
+		minWaypointsLandside = flag.Int("min-waypoints-landside", 100, "minimum waypoints in landside zone (knn mode)")
+		minWaypointsAirside  = flag.Int("min-waypoints-airside", 100, "minimum waypoints in airside zone (knn mode)")
 
 		// Thermal config
 		baseTemp        = flag.Float64("base-temp", 15.0, "base temperature (outside, no heating)")
@@ -104,7 +110,8 @@ func main() {
 		vizSpeed   = flag.Float64("speed", 20.0, "simulation speed multiplier (1-20)")
 
 		// Walking mode
-		walkPath = flag.Bool("walk-path", true, "walk through waypoints (default true for grid)")
+		walkPath          = flag.Bool("walk-path", true, "walk through waypoints (default true for grid)")
+		waypointDecisions = flag.Bool("waypoint-decisions", false, "stop at each waypoint for model query (default false = auto-walk to destination)")
 
 		// Starting score scaling
 		startScoreBase = flag.Float64("start-score-base", 4.0, "starting score base per hour of wait")
@@ -129,6 +136,11 @@ func main() {
 	if *resume {
 		fmt.Println("Resume mode enabled - will auto-load latest checkpoint")
 	}
+	if *evalOnly {
+		fmt.Println("Eval-only mode enabled - no training, no replay buffer updates")
+	} else if *evalEvery > 0 {
+		fmt.Printf("Periodic eval enabled: every %d episodes (%d eval episodes each)\n", *evalEvery, *evalEpisodes)
+	}
 
 	// Load or create model
 	qnet, startEpisode := loadModel(*loadPath, *resume, *outDir, float32(*lr), *useGPU)
@@ -143,9 +155,10 @@ func main() {
 		MaxSimSec:        *maxSimSec,
 		DtSec:            *dtSec,
 		NumAgents:        *numAgents,
-		DepartAfterSec:   *departAfter,
-		WalkPath:         *walkPath,
-		Warmup:           *warmup,
+		DepartAfterSec:    *departAfter,
+		WalkPath:          *walkPath,
+		WaypointDecisions: *waypointDecisions,
+		Warmup:            *warmup,
 		BatchSize:        *batchSize,
 		TrainEvery:       *trainEvery,
 		TargetEvery:      *targetEvery,
@@ -157,6 +170,10 @@ func main() {
 		LearningRate:     *lr,
 		HuberDelta:       float32(*huberDelta),
 		UseGPU:           *useGPU,
+		EvalOnly:         *evalOnly,
+		EvalEvery:        *evalEvery,
+		EvalEpisodes:     *evalEpisodes,
+		EvalMinEps:       *evalMinEps,
 		SaveEvery:        *saveEvery,
 		OutDir:           *outDir,
 	}
@@ -224,9 +241,11 @@ func main() {
 	// Run training
 	trainer.Run(*episodes, phase)
 
-	// Final save
-	if err := trainer.SaveFinal(); err != nil {
-		fmt.Println("save error:", err)
+	// Final save (skip in eval-only mode since no training occurred)
+	if !*evalOnly {
+		if err := trainer.SaveFinal(); err != nil {
+			fmt.Println("save error:", err)
+		}
 	}
 
 	fmt.Println("done.")

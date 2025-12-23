@@ -86,6 +86,15 @@ export function EpisodeModal({ episode, onClose }: EpisodeModalProps) {
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--bg-tertiary)]">
           <div className="flex items-center gap-3">
             <h2 className="text-lg font-semibold">Episode #{episode.episode}</h2>
+            {episode.isEval ? (
+              <span className="text-xs px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 font-medium">
+                EVAL
+              </span>
+            ) : (
+              <span className="text-xs px-2 py-0.5 rounded bg-blue-500/20 text-blue-400">
+                TRAIN
+              </span>
+            )}
             <span className="text-xs px-2 py-0.5 rounded bg-[var(--bg-tertiary)] text-[var(--text-secondary)]">
               {episode.phase}
             </span>

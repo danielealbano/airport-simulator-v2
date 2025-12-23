@@ -6,7 +6,7 @@ You are working on an **airport simulator** where agent behavior is driven by a 
 
 ## Tech Stack
 - **Language**: Go
-- **NN Library**: `github.com/openfluke/loom/nn`
+- **NN Library**: `https://github.com/born-ml/born`
 - **Compute**: CPU inference only (no GPU)
 
 ## Project Structure

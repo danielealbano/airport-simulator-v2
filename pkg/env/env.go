@@ -37,11 +37,12 @@ type Env struct {
 	Queues    *QueueManager
 	Flights   *FlightSchedule
 	Stats     *EpisodeStats
-	NowSec    float32
-	MaxDist   float32
-	WalkPath  bool                   // When true, agents walk through waypoints step-by-step
-	Phase     agent.CurriculumPhase  // Current curriculum phase (affects urgency incidents)
-	rand      *rand.Rand
+	NowSec            float32
+	MaxDist           float32
+	WalkPath          bool                  // When true, agents walk through waypoints step-by-step
+	WaypointDecisions bool                  // When true, stop at each waypoint for model query; false = walk to destination
+	Phase             agent.CurriculumPhase // Current curriculum phase (affects urgency incidents)
+	rand              *rand.Rand
 }
 
 // pow32 computes x^y for float32 values.
@@ -51,18 +52,19 @@ func pow32(x, y float32) float32 {
 
 // NewEnv creates a new environment.
 // All agents start at time 0, flights depart at departAfterSec.
-func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float32, walkPath bool, rewCfg config.RewardCfg) *Env {
+func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float32, walkPath bool, waypointDecisions bool, rewCfg config.RewardCfg) *Env {
 	r := rand.New(rand.NewSource(seed))
 
 	env := &Env{
-		Airport: ap,
-		Agents:  make([]agent.Agent, numAgents),
-		Queues:  NewQueueManager(),
-		Stats:    NewEpisodeStats(),
-		NowSec:   0,
-		MaxDist:  ap.EstimateMaxDist(),
-		WalkPath: walkPath,
-		rand:     r,
+		Airport:           ap,
+		Agents:            make([]agent.Agent, numAgents),
+		Queues:            NewQueueManager(),
+		Stats:             NewEpisodeStats(),
+		NowSec:            0,
+		MaxDist:           ap.EstimateMaxDist(),
+		WalkPath:          walkPath,
+		WaypointDecisions: waypointDecisions,
+		rand:              r,
 	}
 
 	// Build flight schedule from gates - all flights depart at same time
@@ -113,6 +115,19 @@ func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float
 			IntendedDestination: -1, // No destination yet
 			IntendedAction:      agent.ActNone,
 			Score:               startingScore,
+			History: agent.ActionHistory{
+				LastDrinkSec:   -agent.TimeSinceWindowLong, // "never" = 30 min ago
+				LastPeeSec:     -agent.TimeSinceWindowLong,
+				LastFoodSec:    -agent.TimeSinceWindowLong,
+				LastPooSec:     -agent.TimeSinceWindowLong,
+				LastBenchSec:   -agent.TimeSinceWindowLong,
+				LastSocialSec:  -agent.TimeSinceWindowLong,
+				LastCalmSec:    -agent.TimeSinceWindowLong,
+				LastSmokeSec:   -agent.TimeSinceWindowLong,
+				LastAbandonSec: -agent.TimeSinceWindowDrink, // "never" = 10 min ago
+				Events:         nil,
+				AbandonEvents:  nil,
+			},
 		}
 	}
 
@@ -147,6 +162,15 @@ func (e *Env) Tick(dt float32, needsCfg config.NeedsCfg, rewCfg config.RewardCfg
 }
 
 func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCfg config.RewardCfg) {
+	// Store previous values for velocity computation
+	prevHunger := a.Needs.Hunger
+	prevThirst := a.Needs.Thirst
+	prevPee := a.Needs.Pee
+	prevPoo := a.Needs.Poo
+	prevTired := a.Needs.Tired
+	prevSocial := a.Needs.Social
+	prevPanic := a.Needs.Panic
+
 	panicMod := float32(1.0) * (1 + a.Profile.StressProne*0.5)
 	tiredMod := float32(1.0)
 	socialMod := 1.0 - a.Profile.Introvert*0.3
@@ -254,6 +278,17 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCf
 		}
 	}
 
+	// Compute velocities (delta / dt) for temporal awareness in observations
+	if dt > 0 {
+		a.Needs.HungerVel = (a.Needs.Hunger - prevHunger) / dt
+		a.Needs.ThirstVel = (a.Needs.Thirst - prevThirst) / dt
+		a.Needs.PeeVel = (a.Needs.Pee - prevPee) / dt
+		a.Needs.PooVel = (a.Needs.Poo - prevPoo) / dt
+		a.Needs.TiredVel = (a.Needs.Tired - prevTired) / dt
+		a.Needs.SocialVel = (a.Needs.Social - prevSocial) / dt
+		a.Needs.PanicVel = (a.Needs.Panic - prevPanic) / dt
+	}
+
 	// Update urgency for needs above threshold (only in full phase)
 	// In curriculum phases, we don't want urgency incidents to confuse the agent
 	if e.Phase == agent.PhaseFull {
@@ -270,39 +305,23 @@ const (
 	IncidentCollapse
 )
 
-// updateUrgency checks and updates urgency levels, triggering incidents when needed.
-func (e *Env) updateUrgency(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCfg config.RewardCfg) {
-	// Pee urgency
-	if a.Needs.Pee > cfg.UrgencyThreshold {
-		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.BladderControl)
-		a.Needs.PeeUrgency = util.Clamp01(a.Needs.PeeUrgency + dt*rate)
-		if a.Needs.PeeUrgency >= 1.0 {
-			e.triggerIncident(a, IncidentPee, cfg, rewCfg)
-		}
-	} else {
-		a.Needs.PeeUrgency = 0
+// updateUrgency checks if needs have reached 100% and triggers incidents.
+// Simplified: incidents trigger immediately at 100% need for better credit assignment.
+// The urgency timer has been removed to make the causal connection clearer to the agent.
+func (e *Env) updateUrgency(a *agent.Agent, _ float32, cfg config.NeedsCfg, rewCfg config.RewardCfg) {
+	// Pee: trigger at 100%
+	if a.Needs.Pee >= 1.0 {
+		e.triggerIncident(a, IncidentPee, cfg, rewCfg)
 	}
 
-	// Poo urgency
-	if a.Needs.Poo > cfg.UrgencyThreshold {
-		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.BowelControl)
-		a.Needs.PooUrgency = util.Clamp01(a.Needs.PooUrgency + dt*rate)
-		if a.Needs.PooUrgency >= 1.0 {
-			e.triggerIncident(a, IncidentPoo, cfg, rewCfg)
-		}
-	} else {
-		a.Needs.PooUrgency = 0
+	// Poo: trigger at 100%
+	if a.Needs.Poo >= 1.0 {
+		e.triggerIncident(a, IncidentPoo, cfg, rewCfg)
 	}
 
-	// Tired urgency (collapse)
-	if a.Needs.Tired > cfg.UrgencyThreshold {
-		rate := cfg.UrgencyBaseRatePerSec * (2.0 - a.Profile.FatigueControl)
-		a.Needs.TiredUrgency = util.Clamp01(a.Needs.TiredUrgency + dt*rate)
-		if a.Needs.TiredUrgency >= 1.0 {
-			e.triggerIncident(a, IncidentCollapse, cfg, rewCfg)
-		}
-	} else {
-		a.Needs.TiredUrgency = 0
+	// Tired: trigger at 100%
+	if a.Needs.Tired >= 1.0 {
+		e.triggerIncident(a, IncidentCollapse, cfg, rewCfg)
 	}
 }
 

@@ -32,8 +32,9 @@ func (e *Env) AbandonQueue(a *agent.Agent, rewCfg config.RewardCfg) float32 {
 		return 0
 	}
 
-	// Track queue abandonment
+	// Track queue abandonment in stats and agent history
 	e.Stats.QueueAbandons++
+	a.History.RecordAbandon(e.NowSec)
 
 	nodeID := a.InQueueNode
 	node := e.Airport.Nodes[nodeID]

@@ -42,16 +42,38 @@ train: build-backend
 # Tuned for stability: larger replay, slower eps decay, smoother target updates, lower LR
 
 train-viz: build
-	./dist/train --episodes=300 --agents=64 \
-		--replay=500000 \
-		--warmup=50000 \
-		--eps-start=0.7 --eps-end=0.05 --eps-decay-episodes=250 \
-		--target-every=500 \
+	./dist/train \
+		--waypoint-mode knn \
+		--episodes=200 \
+		--agents=64 \
+		--replay=50000 \
+		--warmup=5000 \
+		--eps-start=0.7 --eps-end=0.1 --eps-decay-episodes=150 \
+		--target-every=50 \
 		--train-every=10 \
 		--lr=0.0005 \
 		--batch=64 \
+		--save-every=25 \
+		--walk-path \
 		--food0=6 --drink0=6 --food1=8 --drink1=8 \
-		--out=./runs/viz --viz --viz-port=8080 --walk-path
+		--out=./runs/viz \
+		--viz --viz-port=8080 
+
+		# --waypoint-mode knn \
+		# --episodes=300 \
+		# --agents=64 \
+		# --replay=400000 \
+		# --warmup=30000 \
+		# --eps-start=0.7 --eps-end=0.1 --eps-decay-episodes=250 \
+		# --target-every=50 \
+		# --train-every=10 \
+		# --lr=0.0005 \
+		# --batch=128 \
+		# --save-every=10 \
+		# --walk-path \
+		# --food0=6 --drink0=6 --food1=8 --drink1=8 \
+		# --out=./runs/viz \
+		# --viz --viz-port=8080 
 
 # Curriculum training with visualization enabled (serial phases)
 # Uses --resume between phases and a shared output folder.
@@ -60,45 +82,59 @@ train-curriculum-viz: build
 	OUT=./runs/curriculum_v1 && \
 	echo "=== Curriculum (viz) out=$$OUT ===" && \
 	echo "Clearing previous model data..." && \
-	# mkdir -p $$OUT && (rm $$OUT/*.json 2>/dev/null || true) && \
-	# echo "Phase 1/4: checkin" && \
-	# ./dist/train --phase=checkin --episodes=20 --agents=64 \
-	# 	--max-sim-sec=900 \
-	# 	--depart-after-sec=900 \
-	# 	--replay=500000 \
-	# 	--warmup=30000 \
-	# 	--checkins=12 --securities=16 \
-	# 	--eps-start=0.20 --eps-end=0.10 --eps-decay-episodes=20 \
-	# 	--target-every=500 \
-	# 	--train-every=10 \
-	# 	--lr=0.0005 \
-	# 	--batch=64 \
-	# 	--save-every=10 \
-	# 	--food0=6 --drink0=6 --food1=8 --drink1=8 \
-	# 	--out=$$OUT --viz --viz-port=8080 --walk-path && \
-	# echo "Phase 2/4: security" && \
-	# ./dist/train --resume --phase=security --episodes=25 --agents=64 \
-	# 	--max-sim-sec=1500 \
-	# 	--depart-after-sec=1500 \
-	# 	--replay=500000 \
-	# 	--warmup=20000 \
-	# 	--checkins=16 --securities=16 \
-	# 	--eps-start=0.20 --eps-end=0.08 --eps-decay-episodes=20 --eps-offset=0 \
-	# 	--target-every=500 \
-	# 	--train-every=10 \
-	# 	--lr=0.0005 \
-	# 	--batch=64 \
-	# 	--save-every=10 \
-	# 	--food0=6 --drink0=6 --food1=8 --drink1=8 \
-	# 	--out=$$OUT --viz --viz-port=8080 --walk-path && \
+	mkdir -p $$OUT && (rm $$OUT/*.json 2>/dev/null || true) && \
+	echo "Phase 1/4: checkin" && \
+	./dist/train \
+		--waypoint-mode knn \
+		--phase=checkin \
+		--episodes=50 \
+		--agents=64 \
+		--max-sim-sec=900 \
+		--depart-after-sec=900 \
+		--replay=50000 \
+		--warmup=10000 \
+		--checkins=12 --securities=16 \
+		--eps-start=0.20 --eps-end=0.10 --eps-decay-episodes=50 \
+		--target-every=500 \
+		--train-every=10 \
+		--lr=0.0005 \
+		--batch=64 \
+		--save-every=10 \
+		--food0=6 --drink0=6 --food1=8 --drink1=8 \
+		--out=$$OUT --viz --viz-port=8080 --walk-path && \
+	echo "Phase 2/4: security" && \
+	./dist/train \
+		--waypoint-mode knn \
+		--resume \
+		--phase=security \
+		--episodes=50 \
+		--agents=64 \
+		--max-sim-sec=1500 \
+		--depart-after-sec=1500 \
+		--replay=50000 \
+		--warmup=10000 \
+		--checkins=16 --securities=16 \
+		--eps-start=0.20 --eps-end=0.08 --eps-decay-episodes=50 --eps-offset=0 \
+		--target-every=500 \
+		--train-every=10 \
+		--lr=0.0005 \
+		--batch=64 \
+		--save-every=10 \
+		--food0=6 --drink0=6 --food1=8 --drink1=8 \
+		--out=$$OUT --viz --viz-port=8080 --walk-path && \
 	# echo "Phase 3/4: gate" && \
-	# ./dist/train --resume --phase=gate --episodes=40 --agents=64 \
+	# ./dist/train \
+	# 	--waypoint-mode knn \
+	# 	--resume \
+	# 	--phase=gate \
+	# 	--episodes=100 \
+	# 	--agents=64 \
 	# 	--max-sim-sec=2400 \
 	# 	--depart-after-sec=2400 \
-	# 	--replay=500000 \
+	# 	--replay=100000 \
 	# 	--warmup=20000 \
 	# 	--checkins=12 --securities=12 \
-	# 	--eps-start=0.40 --eps-end=0.06 --eps-decay-episodes=35 --eps-offset=0 \
+	# 	--eps-start=0.40 --eps-end=0.06 --eps-decay-episodes=90 --eps-offset=0 \
 	# 	--target-every=500 \
 	# 	--train-every=10 \
 	# 	--lr=0.0005 \
@@ -107,13 +143,13 @@ train-curriculum-viz: build
 	# 	--food0=6 --drink0=6 --food1=8 --drink1=8 \
 	# 	--out=$$OUT --viz --viz-port=8080 --walk-path && \
 	echo "Phase 4/4: full" && \
-	./dist/train --resume --phase=full --episodes=250 --agents=64 \
+	./dist/train --resume --phase=full --episodes=300 --agents=64 \
 		--max-sim-sec=3600 \
 		--depart-after-sec=3600 \
 		--replay=500000 \
 		--warmup=50000 \
 		--checkins=8 --securities=8 \
-		--eps-start=0.15 --eps-end=0.05 --eps-decay-episodes=240 --eps-offset=0 \
+		--eps-start=0.35 --eps-end=0.05 --eps-decay-episodes=290 --eps-offset=0 \
 		--target-every=500 \
 		--train-every=10 \
 		--lr=0.0005 \

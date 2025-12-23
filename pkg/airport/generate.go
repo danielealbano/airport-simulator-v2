@@ -135,8 +135,8 @@ func DefaultGenerateCfg() GenerateCfg {
 		// Waypoint mode defaults
 		WaypointMode:         WaypointModeGrid,
 		KNNNeighbors:         5,
-		MinWaypointsLandside: 200,
-		MinWaypointsAirside:  200,
+		MinWaypointsLandside: 100,
+		MinWaypointsAirside:  100,
 	}
 }
 

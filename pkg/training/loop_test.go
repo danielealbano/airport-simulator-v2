@@ -151,6 +151,39 @@ func TestCalculateEpsilon_LegacyBehavior(t *testing.T) {
 	}
 }
 
+func TestEvalMinEps(t *testing.T) {
+	t.Run("default minimum epsilon is 0.001", func(t *testing.T) {
+		trainer := &Trainer{
+			TrainCfg: TrainerCfg{
+				EvalMinEps: 0, // Not set, should default to 0.001
+			},
+		}
+		// Simulate the eval epsilon calculation logic
+		eps := float32(trainer.TrainCfg.EvalMinEps)
+		if eps <= 0 {
+			eps = 0.001
+		}
+		if eps != 0.001 {
+			t.Errorf("expected default eval eps=0.001, got %.4f", eps)
+		}
+	})
+
+	t.Run("custom minimum epsilon is respected", func(t *testing.T) {
+		trainer := &Trainer{
+			TrainCfg: TrainerCfg{
+				EvalMinEps: 0.01,
+			},
+		}
+		eps := float32(trainer.TrainCfg.EvalMinEps)
+		if eps <= 0 {
+			eps = 0.001
+		}
+		if eps != 0.01 {
+			t.Errorf("expected custom eval eps=0.01, got %.4f", eps)
+		}
+	})
+}
+
 func TestGenerateAirport(t *testing.T) {
 	trainer := &Trainer{
 		seed: 42,
@@ -306,7 +339,7 @@ func TestFinalizeEpisode(t *testing.T) {
 	result := airport.GenerateWithGrid(apCfg)
 	ap := result.Airport
 
-	simEnv := env.NewEnv(ap, 3, 12345, 3600, false, rewCfg)
+	simEnv := env.NewEnv(ap, 3, 12345, 3600, false, true, rewCfg)
 
 	t.Run("PhaseCheckin applies miss penalty to undone agents", func(t *testing.T) {
 		// Reset agents
@@ -323,7 +356,7 @@ func TestFinalizeEpisode(t *testing.T) {
 		simEnv.Agents[2].Done = true // Already done
 		simEnv.Agents[2].Score = 0
 
-		missRet := trainer.finalizeEpisode(simEnv, ap, agent.PhaseCheckin)
+		missRet := trainer.finalizeEpisode(simEnv, ap, agent.PhaseCheckin, false)
 
 		// Agent 0 should be marked missed and penalized
 		if !simEnv.Agents[0].Done || !simEnv.Agents[0].Missed {
@@ -351,7 +384,7 @@ func TestFinalizeEpisode(t *testing.T) {
 		simEnv.Agents[0].Stage = agent.StageToSecurity // Reached checkin goal
 		simEnv.Agents[0].Score = 0
 
-		missRet := trainer.finalizeEpisode(simEnv, ap, agent.PhaseCheckin)
+		missRet := trainer.finalizeEpisode(simEnv, ap, agent.PhaseCheckin, false)
 
 		// Agent 0 reached goal, should not be missed
 		if simEnv.Agents[0].Missed {

@@ -236,6 +236,7 @@ export interface EpisodeMessage {
   episode: number;
   return: number;
   phase: string;
+  isEval: boolean;
   stats: EpisodeStatsDTO;
   finalAgents: AgentDTO[];
 }

@@ -139,6 +139,7 @@ func BuildEpisodeSummary(
 	episode int,
 	episodeReturn float32,
 	phase string,
+	isEval bool,
 ) EpisodeSummaryDTO {
 	stats := buildEpisodeStatsDTO(simEnv)
 
@@ -180,6 +181,7 @@ func BuildEpisodeSummary(
 		Episode:     episode,
 		Return:      episodeReturn,
 		Phase:       phase,
+		IsEval:      isEval,
 		Stats:       stats,
 		FinalAgents: finalAgents,
 	}
