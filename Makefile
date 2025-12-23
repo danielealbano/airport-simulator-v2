@@ -46,7 +46,7 @@ train-viz: build
 		--waypoint-mode knn \
 		--episodes=200 \
 		--agents=64 \
-		--replay=50000 \
+		--replay=30000 \
 		--warmup=5000 \
 		--eps-start=0.7 --eps-end=0.1 --eps-decay-episodes=150 \
 		--target-every=50 \

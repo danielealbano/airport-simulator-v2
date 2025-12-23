@@ -290,10 +290,11 @@ func convertNeedsDTO(n agent.Needs) NeedsDTO {
 // buildTaskDTO creates a TaskDTO with queue information.
 func buildTaskDTO(a *agent.Agent, simEnv *env.Env, ap *airport.Airport) TaskDTO {
 	dto := TaskDTO{
-		Active:     a.Task.Active,
-		Action:     GetActionString(int(a.Task.Action)),
-		TargetNode: a.Task.TargetNode,
-		RemainSec:  a.Task.RemainSec,
+		Active:       a.Task.Active,
+		Action:       GetActionString(int(a.Task.Action)),
+		TargetNode:   a.Task.TargetNode,
+		RemainSec:    a.Task.RemainSec,
+		StartedAtSec: a.Task.StartedAtSec,
 	}
 
 	if !a.Task.Active {
@@ -355,6 +356,19 @@ func buildTimelineDTO(a *agent.Agent) []TimelineEntryDTO {
 			DurationSec:  entry.DurationSec,
 			QueueWaitSec: entry.QueueWaitSec,
 			TargetNode:   entry.TargetNode,
+			NeedsBefore: NeedsDTO{
+				Hunger:       entry.NeedsBefore.Hunger,
+				Thirst:       entry.NeedsBefore.Thirst,
+				Pee:          entry.NeedsBefore.Pee,
+				Poo:          entry.NeedsBefore.Poo,
+				Tired:        entry.NeedsBefore.Tired,
+				Social:       entry.NeedsBefore.Social,
+				Panic:        entry.NeedsBefore.Panic,
+				Smoke:        entry.NeedsBefore.Smoke,
+				PeeUrgency:   entry.NeedsBefore.PeeUrgency,
+				PooUrgency:   entry.NeedsBefore.PooUrgency,
+				TiredUrgency: entry.NeedsBefore.TiredUrgency,
+			},
 			NeedsAfter: NeedsDTO{
 				Hunger:       entry.NeedsAfter.Hunger,
 				Thirst:       entry.NeedsAfter.Thirst,
@@ -368,9 +382,10 @@ func buildTimelineDTO(a *agent.Agent) []TimelineEntryDTO {
 				PooUrgency:   entry.NeedsAfter.PooUrgency,
 				TiredUrgency: entry.NeedsAfter.TiredUrgency,
 			},
-			ScoreAfter: entry.ScoreAfter,
-			StageAfter: entry.StageAfter.String(),
-			IsIncident: entry.IsIncident,
+			ScoreBefore: entry.ScoreBefore,
+			ScoreAfter:  entry.ScoreAfter,
+			StageAfter:  entry.StageAfter.String(),
+			IsIncident:  entry.IsIncident,
 		}
 	}
 	return timeline

@@ -191,6 +191,8 @@ type Task struct {
 	RemainSec    float32
 	StartedAtSec float32
 	QueueWaitSec float32 // Estimated queue wait time when task started
+	ScoreAtStart float32 // Score when task started (for timeline)
+	NeedsAtStart Needs   // Needs when task started (for timeline)
 }
 
 // TimelineEntry records a completed action with its duration and needs snapshot.
@@ -200,7 +202,9 @@ type TimelineEntry struct {
 	DurationSec  float32
 	QueueWaitSec float32 // How much of the duration was waiting in queue
 	TargetNode   int
+	NeedsBefore  Needs   // Needs state when action started
 	NeedsAfter   Needs   // Needs state after the action completed
+	ScoreBefore  float32 // Agent score when action started
 	ScoreAfter   float32 // Agent score after the action completed
 	StageAfter   Stage   // Agent stage after the action completed
 	IsIncident   bool    // true = system-forced incident, false = agent choice

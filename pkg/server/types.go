@@ -92,6 +92,7 @@ type TaskDTO struct {
 	Action       string  `json:"action"`
 	TargetNode   int     `json:"targetNode"`
 	RemainSec    float32 `json:"remainSec"`
+	StartedAtSec float32 `json:"startedAtSec"` // When task started (for in-progress visualization)
 	ServiceSec   float32 `json:"serviceSec"`   // Base action duration
 	QueuePos     int     `json:"queuePos"`     // Position in queue (0 = being served)
 	QueueLen     int     `json:"queueLen"`     // Total people in queue
@@ -105,8 +106,10 @@ type TimelineEntryDTO struct {
 	DurationSec  float32  `json:"durationSec"`
 	QueueWaitSec float32  `json:"queueWaitSec"`
 	TargetNode   int      `json:"targetNode"`
-	NeedsAfter   NeedsDTO `json:"needsAfter"`
-	ScoreAfter   float32  `json:"scoreAfter"`
+	NeedsBefore  NeedsDTO `json:"needsBefore"`  // Needs when action started
+	NeedsAfter   NeedsDTO `json:"needsAfter"`   // Needs after action completed
+	ScoreBefore  float32  `json:"scoreBefore"`  // Score when action started
+	ScoreAfter   float32  `json:"scoreAfter"`   // Score after action completed
 	StageAfter   string   `json:"stageAfter"`
 	IsIncident   bool     `json:"isIncident"` // true = system-forced incident
 }

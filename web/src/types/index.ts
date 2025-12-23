@@ -85,6 +85,7 @@ export interface TaskDTO {
   action: string;
   targetNode: number;
   remainSec: number;
+  startedAtSec: number;   // When task started (for in-progress visualization)
   serviceSec: number;     // Base action duration
   queuePos: number;       // Position in queue (0 = being served)
   queueLen: number;       // Total people in queue
@@ -98,8 +99,10 @@ export interface TimelineEntryDTO {
   durationSec: number;
   queueWaitSec: number;
   targetNode: number;
-  needsAfter: NeedsDTO;
-  scoreAfter: number;
+  needsBefore: NeedsDTO;  // Needs when action started
+  needsAfter: NeedsDTO;   // Needs after action completed
+  scoreBefore: number;    // Score when action started
+  scoreAfter: number;     // Score after action completed
   stageAfter: string;
   isIncident: boolean; // true = system-forced incident (pee/poo accident, collapse)
 }

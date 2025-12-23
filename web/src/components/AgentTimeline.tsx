@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { TimelineEntryDTO, IncompleteEventDTO, WalkingEventDTO, NeedsDTO } from '../types';
+import type { TimelineEntryDTO, IncompleteEventDTO, WalkingEventDTO, NeedsDTO, TaskDTO } from '../types';
 import { getActionDisplayInfo, getProgressInfoByStage } from '../utils/actions';
 import { ScoreChart } from './ScoreChart';
 
@@ -7,6 +7,7 @@ interface AgentTimelineProps {
   timeline: TimelineEntryDTO[];
   walkingEvents?: WalkingEventDTO[];
   incompleteEvents?: IncompleteEventDTO[];
+  currentTask?: TaskDTO; // Current in-progress task
   nowSec?: number;
   maxTimeSec?: number; // Fixed right anchor for stable timeline
   onHoverNode?: (nodeId: number | null) => void; // Callback when hovering action to show on map
@@ -181,15 +182,24 @@ function NeedsTooltip({ entry }: NeedsTooltipProps) {
   );
 }
 
-export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSec, maxTimeSec, onHoverNode }: AgentTimelineProps) {
+export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, currentTask, nowSec, maxTimeSec, onHoverNode }: AgentTimelineProps) {
   const [hoveredEntry, setHoveredEntry] = useState<{ entry: TimelineEntryDTO; x: number } | null>(null);
   const [hoveredIncomplete, setHoveredIncomplete] = useState<{ event: IncompleteEventDTO; x: number } | null>(null);
   const [hoveredWalking, setHoveredWalking] = useState<{ event: WalkingEventDTO; x: number } | null>(null);
   const [hoveredIncident, setHoveredIncident] = useState<{ entry: TimelineEntryDTO; x: number } | null>(null);
+  const [hoveredInProgress, setHoveredInProgress] = useState<boolean>(false);
   
   // Separate incidents from regular timeline entries
   const incidents = timeline.filter((e) => e.isIncident);
   const regularTimeline = timeline.filter((e) => !e.isIncident);
+
+  // Detect if agent is done (boarded) by checking last timeline entry's stageAfter
+  const lastTimelineEntry = regularTimeline[regularTimeline.length - 1];
+  const isAgentDone = lastTimelineEntry?.stageAfter === 'done';
+  const agentEndTime = isAgentDone ? lastTimelineEntry.startSec + lastTimelineEntry.durationSec : undefined;
+  
+  // Effective "now" time - if agent is done, don't extend past their final action
+  const effectiveNowSec = isAgentDone && agentEndTime !== undefined ? agentEndTime : nowSec;
 
   if (!timeline || timeline.length === 0) {
     return (
@@ -217,7 +227,7 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
         {/* Walking segments (light solid background, rendered behind actions) */}
         {walkingEvents && walkingEvents.map((walkEvent, i) => {
           const info = getActionDisplayInfo(walkEvent.action);
-          const walkEnd = walkEvent.endSec > 0 ? walkEvent.endSec : (nowSec ?? walkEvent.startSec);
+          const walkEnd = walkEvent.endSec > 0 ? walkEvent.endSec : (effectiveNowSec ?? walkEvent.startSec);
           const left = ((walkEvent.startSec - minStart) / totalRange) * 100;
           const width = Math.max(0.5, ((walkEnd - walkEvent.startSec) / totalRange) * 100);
           
@@ -315,22 +325,30 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
             </div>
           );
         })}
-        {/* Incomplete events (abandonments and failures) */}
+        {/* Incomplete events (abandonments and failures) - rendered as duration bars */}
         {incompleteEvents && incompleteEvents.map((event, i) => {
-          const left = ((event.atSec - minStart) / totalRange) * 100;
           const icon = event.reason === 'abandoned' ? '🚫' : event.reason === 'incident' ? '⚠️' : '⛔';
-          const color = event.reason === 'abandoned' ? '#f97316' : event.reason === 'incident' ? '#facc15' : '#ef4444';
+          // Use action color instead of reason-based color
+          const info = getActionDisplayInfo(event.action);
+          const color = info.color;
+          
+          // Calculate bar dimensions from waitedSec duration
+          const eventStart = event.atSec - event.waitedSec;
+          const eventEnd = event.atSec;
+          const hasWaitTime = event.waitedSec > 0;
+          
+          // Bar position and width
+          const left = ((eventStart - minStart) / totalRange) * 100;
+          const width = hasWaitTime ? Math.max(0.5, ((eventEnd - eventStart) / totalRange) * 100) : 0.5;
           
           return (
             <div
               key={`incomplete-${i}`}
-              className="absolute flex items-center justify-center cursor-pointer transition-transform hover:scale-125"
+              className="absolute h-full cursor-pointer"
               style={{
                 left: `${left}%`,
-                transform: 'translateX(-50%)',
-                top: '-2px',
-                bottom: '-2px',
-                zIndex: 20,
+                width: `${width}%`,
+                zIndex: 15,
               }}
               onMouseEnter={(e) => {
                 const rect = e.currentTarget.getBoundingClientRect();
@@ -342,13 +360,24 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
                 onHoverNode?.(null);
               }}
             >
-              {/* Vertical line marker */}
+              {/* Duration bar with dashed pattern */}
+              {hasWaitTime && (
+                <div 
+                  className="absolute inset-0 rounded"
+                  style={{ 
+                    background: `repeating-linear-gradient(45deg, ${color}40, ${color}40 2px, transparent 2px, transparent 6px)`,
+                    backgroundColor: `${color}20`,
+                    border: `1px dashed ${color}`,
+                  }}
+                />
+              )}
+              {/* End marker (failure point) */}
               <div 
-                className="absolute h-full w-0.5 rounded"
+                className="absolute right-0 h-full w-1 rounded-r"
                 style={{ backgroundColor: color }}
               />
-              {/* Icon on top */}
-              <span className="text-[8px] absolute -top-3">{icon}</span>
+              {/* Icon at failure point */}
+              <span className="text-[8px] absolute -top-3 right-0 transform translate-x-1/2">{icon}</span>
             </div>
           );
         })}
@@ -390,11 +419,109 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
           );
         })}
         
+        {/* In-progress task bar (pulsing animation) */}
+        {currentTask && currentTask.active && effectiveNowSec !== undefined && !isAgentDone && (() => {
+          const info = getActionDisplayInfo(currentTask.action);
+          const taskStart = currentTask.startedAtSec;
+          const taskEnd = effectiveNowSec;
+          const left = ((taskStart - minStart) / totalRange) * 100;
+          const width = Math.max(0.5, ((taskEnd - taskStart) / totalRange) * 100);
+          const elapsedSec = taskEnd - taskStart;
+          const queueWait = currentTask.queueWaitSec;
+          const inQueuePhase = queueWait > 0 && elapsedSec < queueWait;
+          
+          return (
+            <div
+              key="in-progress-task"
+              className="absolute h-full cursor-pointer"
+              style={{
+                left: `${left}%`,
+                width: `${width}%`,
+                zIndex: 5,
+              }}
+              onMouseEnter={() => {
+                setHoveredInProgress(true);
+                onHoverNode?.(currentTask.targetNode);
+              }}
+              onMouseLeave={() => {
+                setHoveredInProgress(false);
+                onHoverNode?.(null);
+              }}
+            >
+              {/* Pulsing bar background */}
+              <div
+                className="absolute inset-0 animate-pulse"
+                style={{
+                  backgroundColor: inQueuePhase ? `${info.color}60` : info.color,
+                  backgroundImage: inQueuePhase 
+                    ? `repeating-linear-gradient(45deg, ${info.color}, ${info.color} 2px, transparent 2px, transparent 6px)`
+                    : 'none',
+                  borderRadius: '2px',
+                  opacity: 0.8,
+                }}
+              />
+              {/* Right edge indicator (growing edge) */}
+              <div
+                className="absolute right-0 h-full w-1 animate-pulse"
+                style={{ backgroundColor: '#fff', opacity: 0.6 }}
+              />
+            </div>
+          );
+        })()}
+        
+        {/* In-progress task tooltip */}
+        {hoveredInProgress && currentTask && currentTask.active && effectiveNowSec !== undefined && (() => {
+          const info = getActionDisplayInfo(currentTask.action);
+          const taskStart = currentTask.startedAtSec;
+          const taskEnd = effectiveNowSec;
+          const elapsedSec = taskEnd - taskStart;
+          const centerSec = (taskStart + taskEnd) / 2;
+          const leftPercent = ((centerSec - minStart) / totalRange) * 100;
+          const clampedLeft = Math.max(0, Math.min(100, leftPercent));
+          const translateX = -clampedLeft;
+          
+          return (
+            <div
+              className="absolute bottom-full mb-1 pointer-events-none"
+              style={{ 
+                left: `${clampedLeft}%`,
+                transform: `translateX(${translateX}%)`,
+                zIndex: 9999,
+              }}
+            >
+              <div className="bg-[var(--bg-secondary)] border border-[var(--border-color)] rounded-lg shadow-xl p-2 min-w-[140px]">
+                <div className="flex items-center gap-1 mb-1 pb-1 border-b border-[var(--border-color)]">
+                  <span className="text-sm animate-pulse">⏳</span>
+                  <span className="text-xs font-medium text-yellow-400">In Progress</span>
+                </div>
+                <div className="flex items-center gap-1 text-xs mb-1">
+                  <span>{info.icon}</span>
+                  <span style={{ color: info.color }}>{info.label}</span>
+                  <span className="text-[10px] text-[var(--text-secondary)]">@{currentTask.targetNode}</span>
+                </div>
+                <div className="text-[10px] text-[var(--text-secondary)] mb-1">
+                  Elapsed: {formatDuration(elapsedSec)}
+                </div>
+                {currentTask.queuePos > 0 && (
+                  <div className="text-[10px] text-yellow-400 mb-1">
+                    Queue position: #{currentTask.queuePos} of {currentTask.queueLen}
+                  </div>
+                )}
+                {currentTask.remainSec > 0 && (
+                  <div className="text-[10px] text-[var(--text-secondary)]">
+                    ~{formatDuration(currentTask.remainSec)} remaining
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
+        
         {/* Current time marker */}
-        {nowSec !== undefined && nowSec > minStart && nowSec <= maxEnd && (
+        {effectiveNowSec !== undefined && effectiveNowSec > minStart && effectiveNowSec <= maxEnd && (
           <div
             className="absolute h-full w-0.5 bg-white/70 pointer-events-none"
-            style={{ left: `${((nowSec - minStart) / totalRange) * 100}%` }}
+            style={{ left: `${((effectiveNowSec - minStart) / totalRange) * 100}%` }}
           />
         )}
         
@@ -444,7 +571,7 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
         
         {/* Walking event tooltip */}
         {hoveredWalking && (() => {
-          const walkEnd = hoveredWalking.event.endSec > 0 ? hoveredWalking.event.endSec : (nowSec ?? hoveredWalking.event.startSec);
+          const walkEnd = hoveredWalking.event.endSec > 0 ? hoveredWalking.event.endSec : (effectiveNowSec ?? hoveredWalking.event.startSec);
           const centerSec = (hoveredWalking.event.startSec + walkEnd) / 2;
           const leftPercent = ((centerSec - minStart) / totalRange) * 100;
           const clampedLeft = Math.max(0, Math.min(100, leftPercent));
@@ -553,13 +680,13 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
           // This segment covers from action start to action end
           let segmentEnd = entryEnd;
           
-          // Clip to current time if nowSec is defined (don't show future)
-          if (nowSec !== undefined) {
-            segmentEnd = Math.min(segmentEnd, nowSec);
+          // Clip to current time if effectiveNowSec is defined (don't show future)
+          if (effectiveNowSec !== undefined) {
+            segmentEnd = Math.min(segmentEnd, effectiveNowSec);
           }
           
-          // Skip segments that would start after nowSec
-          if (nowSec !== undefined && entry.startSec > nowSec) {
+          // Skip segments that would start after effectiveNowSec
+          if (effectiveNowSec !== undefined && entry.startSec > effectiveNowSec) {
             return null;
           }
           
@@ -592,13 +719,13 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
           
           let segmentEnd = nextStart;
           
-          // Clip to current time if nowSec is defined
-          if (nowSec !== undefined) {
-            segmentEnd = Math.min(segmentEnd, nowSec);
+          // Clip to current time if effectiveNowSec is defined
+          if (effectiveNowSec !== undefined) {
+            segmentEnd = Math.min(segmentEnd, effectiveNowSec);
           }
           
-          // Skip if gap starts after nowSec
-          if (nowSec !== undefined && entryEnd > nowSec) {
+          // Skip if gap starts after effectiveNowSec
+          if (effectiveNowSec !== undefined && entryEnd > effectiveNowSec) {
             return null;
           }
           
@@ -618,15 +745,15 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
             />
           );
         })}
-        {/* Trailing segment after last action until nowSec */}
-        {regularTimeline.length > 0 && nowSec !== undefined && (() => {
+        {/* Trailing segment after last action until effectiveNowSec - skip if agent is done */}
+        {regularTimeline.length > 0 && effectiveNowSec !== undefined && !isAgentDone && (() => {
           const lastEntry = regularTimeline[regularTimeline.length - 1];
           const lastEnd = lastEntry.startSec + lastEntry.durationSec;
-          if (lastEnd >= nowSec) return null;
+          if (lastEnd >= effectiveNowSec) return null;
           
           const zoneInfo = getZoneInfo(lastEntry.stageAfter);
           const left = ((lastEnd - minStart) / totalRange) * 100;
-          const width = ((nowSec - lastEnd) / totalRange) * 100;
+          const width = ((effectiveNowSec - lastEnd) / totalRange) * 100;
           
           return (
             <div
@@ -641,10 +768,10 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, nowSe
           );
         })()}
         {/* Current time marker for zone strip */}
-        {nowSec !== undefined && nowSec > minStart && nowSec <= maxEnd && (
+        {effectiveNowSec !== undefined && effectiveNowSec > minStart && effectiveNowSec <= maxEnd && (
           <div
             className="absolute h-full w-0.5 bg-white/70 pointer-events-none"
-            style={{ left: `${((nowSec - minStart) / totalRange) * 100}%` }}
+            style={{ left: `${((effectiveNowSec - minStart) / totalRange) * 100}%` }}
           />
         )}
       </div>

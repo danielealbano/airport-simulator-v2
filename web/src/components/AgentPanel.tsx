@@ -236,6 +236,7 @@ export function AgentPanel({ agent, nowSec, debugLogs, onHoverTimelineNode }: Ag
               timeline={agent.timeline}
               walkingEvents={agent.walkingEvents}
               incompleteEvents={agent.incompleteEvents}
+              currentTask={agent.task}
               nowSec={nowSec} 
               maxTimeSec={agent.departAtSec}
               onHoverNode={onHoverTimelineNode}

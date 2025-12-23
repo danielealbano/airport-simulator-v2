@@ -68,6 +68,8 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 		RemainSec:    serviceSec,
 		StartedAtSec: e.NowSec,
 		QueueWaitSec: queueWaitSec,
+		ScoreAtStart: a.Score, // Capture for timeline
+		NeedsAtStart: a.Needs, // Capture for timeline
 	}
 	return true
 }
@@ -81,6 +83,8 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	startSecForTimeline := a.Task.StartedAtSec
 	targetNodeForTimeline := a.Task.TargetNode
 	queueWaitForTimeline := a.Task.QueueWaitSec
+	scoreBeforeTimeline := a.Task.ScoreAtStart
+	needsBeforeTimeline := a.Task.NeedsAtStart
 	duration := e.NowSec - a.Task.StartedAtSec
 
 	// Track action count
@@ -173,16 +177,18 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 		}
 	}
 
-	// Record timeline entry with needs snapshot after effects applied
+	// Record timeline entry with needs snapshot before and after effects applied
 	a.Timeline = append(a.Timeline, agent.TimelineEntry{
 		Action:       actionForTimeline,
 		StartSec:     startSecForTimeline,
 		DurationSec:  duration,
 		QueueWaitSec: queueWaitForTimeline,
 		TargetNode:   targetNodeForTimeline,
-		NeedsAfter:   a.Needs, // Capture needs after action effects
-		ScoreAfter:   a.Score, // Capture score after action
-		StageAfter:   a.Stage, // Capture stage after action (shows progress)
+		NeedsBefore:  needsBeforeTimeline, // Capture needs when action started
+		NeedsAfter:   a.Needs,             // Capture needs after action effects
+		ScoreBefore:  scoreBeforeTimeline, // Capture score when action started
+		ScoreAfter:   a.Score,             // Capture score after action (will be updated by training loop)
+		StageAfter:   a.Stage,             // Capture stage after action (shows progress)
 	})
 
 	// Clear queue tracking

@@ -429,6 +429,11 @@ func (t *Trainer) handleTaskCompletion(
 		}
 	}
 
+	// Update timeline entry's ScoreAfter to reflect all bonuses applied after FinishTask
+	if len(a.Timeline) > 0 {
+		a.Timeline[len(a.Timeline)-1].ScoreAfter = a.Score
+	}
+
 	doneNow := a.Done
 
 	// Record transition (skip in eval mode)

@@ -5,6 +5,7 @@ interface ScorePoint {
   time: number;
   score: number;
   isIncomplete: boolean;
+  isStart?: boolean; // true = start of action, false = end of action
   action?: string;
   reason?: string;
 }
@@ -23,13 +24,23 @@ export function ScoreChart({ timeline, incompleteEvents, minTime, maxTime }: Sco
 
   const padding = { top: 8, bottom: 4 };
 
-  // Build data points from timeline (scoreAfter at end of each action)
-  const timelinePoints: ScorePoint[] = (timeline || []).map((entry) => ({
-    time: entry.startSec + entry.durationSec,
-    score: entry.scoreAfter,
-    isIncomplete: false,
-    action: entry.action,
-  }));
+  // Build data points from timeline (scoreBefore at start, scoreAfter at end of each action)
+  const timelinePoints: ScorePoint[] = (timeline || []).flatMap((entry) => [
+    {
+      time: entry.startSec,
+      score: entry.scoreBefore,
+      isIncomplete: false,
+      isStart: true,
+      action: entry.action,
+    },
+    {
+      time: entry.startSec + entry.durationSec,
+      score: entry.scoreAfter,
+      isIncomplete: false,
+      isStart: false,
+      action: entry.action,
+    },
+  ]);
 
   // Build data points from incomplete events (abandoned queues, incidents)
   const incompletePoints: ScorePoint[] = (incompleteEvents || []).map((event) => ({
@@ -227,6 +238,9 @@ export function ScoreChart({ timeline, incompleteEvents, minTime, maxTime }: Sco
               transform: 'translate(-50%, -150%)',
             }}
           >
+            {hoveredPoint.point.isStart !== undefined && (
+              <span className="opacity-70 mr-1">{hoveredPoint.point.isStart ? '▶' : '■'}</span>
+            )}
             {hoveredPoint.point.score >= 0 ? '+' : ''}{hoveredPoint.point.score.toFixed(1)}
           </div>
         )}
