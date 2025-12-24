@@ -25,9 +25,9 @@ const (
 
 // Observation dimensions
 const (
-	SelfDim   = 98                                    // Dimensions for self entity: 44 base - 1 prevAction + 30 one-hot + 23 history + 2 abandon
+	SelfDim   = 130                                   // Dimensions for self entity: 98 base + 30 queued action one-hot + 1 estimated wait + 1 service time
 	ActionDim = 8                                     // Dimensions per action entity (+1 for visibility level)
-	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 98 + 30*8 = 338
+	ObsSize   = SelfDim + agent.ActionCount*ActionDim // Total: 130 + 30*8 = 370
 )
 
 // Observation normalization constants
@@ -208,7 +208,30 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 	timeSinceAbandon := agent.TimeSinceNorm(a.History.LastAbandonSec, e.NowSec, agent.TimeSinceWindowDrink)
 	abandonsLast600s := util.Clamp01(float32(a.History.CountAbandons(e.NowSec, 600)) / 5.0)
 
-	// Build self entity observation (98 dims)
+	// Queue state features (32 dims): queued action one-hot (30) + estimated wait (1) + service time (1)
+	queuedActionOneHot := make([]float32, agent.ActionCount)
+	estimatedWaitNorm := float32(0)
+	queuedServiceNorm := float32(0)
+	if a.IsInQueue() && a.Task.Active {
+		act := int(a.Task.Action)
+		if act >= 0 && act < agent.ActionCount {
+			queuedActionOneHot[act] = 1
+		}
+		// Estimated wait = position × service time
+		if a.InQueueNode >= 0 && a.InQueueNode < len(e.Airport.Nodes) {
+			node := e.Airport.Nodes[a.InQueueNode]
+			if node.BaseServiceSec > 0 {
+				queuedServiceNorm = util.Clamp01(node.BaseServiceSec / MaxServiceTimeSec)
+				pos := e.QueuePosition(a)
+				if pos >= 0 {
+					estimatedWait := float32(pos) * node.BaseServiceSec
+					estimatedWaitNorm = util.Clamp01(estimatedWait / MaxQueueWaitSec)
+				}
+			}
+		}
+	}
+
+	// Build self entity observation (130 dims)
 	selfObs := []float32{
 		// Needs (8)
 		hunger,
@@ -282,6 +305,10 @@ func (e *Env) Observe(a *agent.Agent, legal []bool) []float32 {
 
 	// Append queue abandonment features (2 dims)
 	selfObs = append(selfObs, timeSinceAbandon, abandonsLast600s)
+
+	// Append queue state features (32 dims): one-hot (30) + estimated wait (1) + service time (1)
+	selfObs = append(selfObs, queuedActionOneHot...)
+	selfObs = append(selfObs, estimatedWaitNorm, queuedServiceNorm)
 
 	writeSelf(selfObs)
 

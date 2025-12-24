@@ -44,18 +44,27 @@ train: build-backend
 train-viz: build
 	./dist/train \
 		--waypoint-mode knn \
-		--episodes=200 \
+		--enable-queues \
+		--enable-queue-wait \
+		--allow-full-queues \
+		--disable-queue-abandon \
+		--service-time-mult 0.2 \
+		--episodes=300 \
 		--agents=64 \
-		--replay=30000 \
+		--replay=50000 \
 		--warmup=5000 \
-		--eps-start=0.7 --eps-end=0.1 --eps-decay-episodes=150 \
+		--eps-start=0.7 --eps-end=0.1 --eps-decay-episodes=250 \
 		--target-every=50 \
 		--train-every=10 \
 		--lr=0.0005 \
 		--batch=64 \
 		--save-every=25 \
 		--walk-path \
-		--food0=6 --drink0=6 --food1=8 --drink1=8 \
+		--zoutw=5 --zouth=50 --z0w=50 --z1w=50 --height=50 \
+		--min-poi-dist=1 \
+		--checkins=16 --securities=16 \
+		--food0=16 --drink0=16 --wc0=16 --bench0=16 --social0=16 --calm0=16 \
+		--food1=16 --drink1=16 --wc1=16 --bench1=16 --social1=16 --calm1=16 \
 		--out=./runs/viz \
 		--viz --viz-port=8080 
 

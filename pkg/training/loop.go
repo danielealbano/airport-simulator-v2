@@ -127,7 +127,11 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase, isEval bool) E
 	simEnv := env.NewEnv(
 		ap, t.TrainCfg.NumAgents, t.seed+int64(totalEp*1337),
 		float32(t.TrainCfg.DepartAfterSec),
-		t.TrainCfg.WalkPath, t.TrainCfg.WaypointDecisions, t.RewardCfg,
+		t.TrainCfg.WalkPath, t.TrainCfg.WaypointDecisions,
+		t.TrainCfg.EnableQueues, t.TrainCfg.EnableQueueWait,
+		t.TrainCfg.AllowFullQueues, t.TrainCfg.DisableQueueAbandon,
+		float32(t.TrainCfg.ServiceTimeMult),
+		t.RewardCfg,
 	)
 	// Attach grid and path cache to environment
 	simEnv.Grid = grid
@@ -368,6 +372,7 @@ func (t *Trainer) processAgent(
 }
 
 // handleTaskCompletion processes task completion and builds transition.
+// All reward computation is now handled by FinishTask in the environment.
 // When isEval=true, skips replay buffer updates.
 func (t *Trainer) handleTaskCompletion(
 	a *agent.Agent,
@@ -376,62 +381,20 @@ func (t *Trainer) handleTaskCompletion(
 	phase agent.CurriculumPhase,
 	isEval bool,
 ) float32 {
-	ret := float32(0)
+	// FinishTask computes all rewards internally and applies them to a.Score
+	taskReward := simEnv.FinishTask(a, t.NeedsCfg, t.RewardCfg, phase)
 
-	// Capture need value BEFORE task completion for satisfaction bonus
-	needBefore := getNeedValueForAction(a, a.Task.Action)
-	completedAction := a.Task.Action
-
-	stageBonus := simEnv.FinishTask(a, t.NeedsCfg)
-
-	// Apply satisfaction bonus for need-satisfying actions (in full phase only)
-	if phase == agent.PhaseFull && completedAction.IsNeedSatisfying() {
-		satBonus := env.SatisfactionBonus(completedAction, needBefore, t.RewardCfg)
-		ret += satBonus
-		a.Score += satBonus
-		if a.HasPending {
-			a.PendingR += satBonus
-		}
-
-		// Apply side-effect penalty (drink bumps pee, eat bumps poo)
-		sideEffect := env.SideEffectPenalty(completedAction, a.Needs)
-		ret += sideEffect
-		a.Score += sideEffect
-		if a.HasPending {
-			a.PendingR += sideEffect
-		}
+	// Accumulate reward for pending transition
+	if a.HasPending {
+		a.PendingR += taskReward
 	}
 
-	if stageBonus > 0 {
-		bonus := env.StageBonus(a.Stage, phase, t.RewardCfg)
-		ret += bonus
-		a.Score += bonus
-		if a.HasPending {
-			a.PendingR += bonus
-		}
-
-		// Apply final state penalty when boarding (high needs at end = bad)
-		if a.Boarded && phase == agent.PhaseFull {
-			finalPenalty := env.FinalStatePenalty(a, t.RewardCfg)
-			ret += finalPenalty
-			a.Score += finalPenalty
-			if a.HasPending {
-				a.PendingR += finalPenalty
-			}
-		}
-
-		// End agent immediately upon reaching phase goal
-		// PhaseCheckin goal: reached StageToSecurity (completed checkin)
-		// PhaseSecurity goal: reached StageToGate (passed security)
-		// PhaseGate/PhaseFull goal: handled by Boarded flag in FinishTask
-		if !a.Done && phaseGoalReached(a, phase) {
-			a.Done = true
-		}
-	}
-
-	// Update timeline entry's ScoreAfter to reflect all bonuses applied after FinishTask
-	if len(a.Timeline) > 0 {
-		a.Timeline[len(a.Timeline)-1].ScoreAfter = a.Score
+	// End agent immediately upon reaching phase goal
+	// PhaseCheckin goal: reached StageToSecurity (completed checkin)
+	// PhaseSecurity goal: reached StageToGate (passed security)
+	// PhaseGate/PhaseFull goal: handled by Boarded flag in FinishTask
+	if !a.Done && phaseGoalReached(a, phase) {
+		a.Done = true
 	}
 
 	doneNow := a.Done
@@ -446,31 +409,7 @@ func (t *Trainer) handleTaskCompletion(
 		a.PendingT = 0
 	}
 
-	return ret
-}
-
-// getNeedValueForAction returns the current need value that the action will satisfy.
-func getNeedValueForAction(a *agent.Agent, act agent.Action) float32 {
-	switch act.TargetNeedIndex() {
-	case agent.NeedIdxHunger:
-		return a.Needs.Hunger
-	case agent.NeedIdxThirst:
-		return a.Needs.Thirst
-	case agent.NeedIdxPee:
-		return a.Needs.Pee
-	case agent.NeedIdxPoo:
-		return a.Needs.Poo
-	case agent.NeedIdxTired:
-		return a.Needs.Tired
-	case agent.NeedIdxSocial:
-		return a.Needs.Social
-	case agent.NeedIdxPanic:
-		return a.Needs.Panic
-	case agent.NeedIdxSmoke:
-		return a.Needs.Smoke
-	default:
-		return 0
-	}
+	return taskReward
 }
 
 // phaseGoalReached checks if the agent has achieved the goal for the current phase.
@@ -573,31 +512,8 @@ func (t *Trainer) handleIdleDecision(
 	act := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
 	targetNode := simEnv.ChooseTargetForAction(a, agent.Action(act))
 
-	// Check if destination changed (for penalty and logging)
-	destinationChanged := a.IntendedDestination != -1 &&
-		a.IntendedDestination != targetNode
-
-	if destinationChanged {
-		a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: changed to %s → node %d (at node %d)",
-			agent.Action(act).String(), targetNode, a.PosNode))
-		// Apply action change penalty
-		penalty := t.RewardCfg.ActionChangePenalty
-		a.Score += penalty
-		if a.HasPending {
-			a.PendingR += penalty
-		}
-	} else {
-		// Apply continuation bonus when maintaining same destination
-		if a.IntendedDestination != -1 && targetNode != a.PosNode {
-			bonus := t.RewardCfg.ContinuationBonus
-			a.Score += bonus
-			if a.HasPending {
-				a.PendingR += bonus
-			}
-		}
-		a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: %s → node %d (at node %d)",
-			agent.Action(act).String(), targetNode, a.PosNode))
-	}
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: %s → node %d (at node %d)",
+		agent.Action(act).String(), targetNode, a.PosNode))
 
 	// Track repetition and apply penalty if threshold exceeded
 	t.applyRepetitionPenalty(a, agent.Action(act))
@@ -737,16 +653,6 @@ func (t *Trainer) makeChecker(
 		Phase:           phase,
 		OtherAgentsNear: simEnv.HasNearbyAgents(a, 20),
 		IsBoardingOpen:  simEnv.IsBoardingOpen(a) || phase == agent.PhaseGate,
-		IsQueueFull: func(nodeID int) bool {
-			if nodeID < 0 || nodeID >= len(ap.Nodes) {
-				return false
-			}
-			capacity := ap.Nodes[nodeID].Capacity
-			if capacity <= 0 {
-				return false // No capacity limit
-			}
-			return simEnv.Queues.IsQueueFull(nodeID, capacity)
-		},
 		CandidateCount: func(nodeType airport.NodeType) int {
 			return simEnv.CandidateCount(a, nodeType)
 		},
@@ -766,13 +672,14 @@ func (t *Trainer) maybeTrainStep() (float32, bool) {
 	batch := t.Replay.Sample(t.TrainCfg.BatchSize)
 
 	// Train using Double DQN with Pseudo-Huber loss
-	loss := t.QNet.TrainBatch(batch, t.Target, float32(t.TrainCfg.Gamma), t.TrainCfg.HuberDelta)
+	// Note: gamma is pre-computed into each transition's Discount field
+	loss := t.QNet.TrainBatch(batch, t.Target, t.TrainCfg.HuberDelta)
 
 	t.GlobalTrainSteps++
 
-	// Sync target network (in-memory, no file I/O)
+	// Sync target network weights (reuses existing network, no allocation)
 	if t.GlobalTrainSteps%t.TrainCfg.TargetEvery == 0 {
-		t.Target = t.QNet.SyncTarget()
+		t.QNet.SyncWeightsTo(t.Target)
 	}
 
 	return loss, true

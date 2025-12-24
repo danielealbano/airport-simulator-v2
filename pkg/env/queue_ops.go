@@ -10,6 +10,10 @@ import (
 // Security queues cannot be abandoned.
 // Cannot abandon once service has started (at front of queue).
 func (e *Env) CanAbandonQueue(a *agent.Agent) bool {
+	// Queue abandonment completely disabled
+	if e.DisableQueueAbandon {
+		return false
+	}
 	if !a.IsInQueue() {
 		return false
 	}

@@ -26,7 +26,8 @@ func (e *Env) checkFlightMissed(a *agent.Agent) {
 // StartTask begins a task at the current location.
 // Returns false if the task could not be started (e.g., queue is full).
 func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
-	serviceSec := act.ServiceTimeSec()
+	// Apply service time multiplier to base service time
+	serviceSec := act.ServiceTimeSec() * e.ServiceTimeMult
 	var queueWaitSec float32
 
 	// Reset queue tracking
@@ -38,8 +39,9 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 	if targetNode >= 0 && act != agent.ActWait {
 		node := e.Airport.Nodes[targetNode]
 		if node.Type.HasQueue() {
-			// Check capacity for nodes with limits (POIs)
-			if node.Type.HasCapacityLimit() && e.Queues.IsQueueFull(targetNode, node.Capacity) {
+			// Skip capacity check if: queues disabled OR (queues+waits enabled AND allow-full)
+			skipCapacityCheck := !e.EnableQueues || (e.EnableQueueWait && e.AllowFullQueues)
+			if !skipCapacityCheck && node.Type.HasCapacityLimit() && e.Queues.IsQueueFull(targetNode, node.Capacity) {
 				return false // Queue is full, cannot start task
 			}
 
@@ -47,14 +49,20 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 			q.Join(a.ID, e.NowSec)
 
 			// Determine service time: use node's BaseServiceSec for stage actions, action's for POIs
-			nodeServiceSec := node.BaseServiceSec
+			// Apply service time multiplier to node service time
+			nodeServiceSec := node.BaseServiceSec * e.ServiceTimeMult
 			if nodeServiceSec == 0 {
-				nodeServiceSec = serviceSec // Fall back to action's service time
+				nodeServiceSec = serviceSec // Fall back to action's service time (already multiplied)
 			}
 
-			waitTime := q.WaitTime(a.ID, nodeServiceSec)
-			queueWaitSec = waitTime
-			serviceSec = nodeServiceSec + waitTime
+			// Only add wait time if queue waits are enabled
+			if e.EnableQueueWait {
+				waitTime := q.WaitTime(a.ID, nodeServiceSec)
+				queueWaitSec = waitTime
+				serviceSec = nodeServiceSec + waitTime
+			} else {
+				serviceSec = nodeServiceSec
+			}
 
 			// Track queue membership for abandonment
 			a.InQueueNode = targetNode
@@ -74,12 +82,14 @@ func (e *Env) StartTask(a *agent.Agent, act agent.Action, targetNode int) bool {
 	return true
 }
 
-// FinishTask completes a task and applies effects.
-func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
-	var stageBonus float32
+// FinishTask completes a task, applies effects, and computes all completion rewards.
+// Returns the total reward for this task completion (satisfaction + side effects + stage bonus + final penalty).
+func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg, rewardCfg config.RewardCfg, phase agent.CurriculumPhase) float32 {
+	totalReward := float32(0)
+	stageCompleted := false
 
 	// Store action info before clearing
-	actionForTimeline := a.Task.Action
+	completedAction := a.Task.Action
 	startSecForTimeline := a.Task.StartedAtSec
 	targetNodeForTimeline := a.Task.TargetNode
 	queueWaitForTimeline := a.Task.QueueWaitSec
@@ -87,11 +97,15 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	needsBeforeTimeline := a.Task.NeedsAtStart
 	duration := e.NowSec - a.Task.StartedAtSec
 
+	// Capture needs BEFORE effects for satisfaction bonus calculation
+	needsBefore := a.Needs
+	needValueBefore := GetNeedValueForAction(a, completedAction)
+
 	// Track action count
-	e.Stats.ActionCounts[a.Task.Action.String()]++
+	e.Stats.ActionCounts[completedAction.String()]++
 
 	// Track POI usage if this action used a POI
-	if a.Task.Action.RequiresPOI() && a.Task.TargetNode >= 0 {
+	if completedAction.RequiresPOI() && a.Task.TargetNode >= 0 {
 		nodeType := e.Airport.Nodes[a.Task.TargetNode].Type
 		e.Stats.POIUsage[nodeType.String()]++
 	}
@@ -103,10 +117,10 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	}
 
 	// Record action in history for temporal awareness
-	a.History.RecordAction(a.Task.Action, e.NowSec)
+	a.History.RecordAction(completedAction, e.NowSec)
 
 	// Handle choice actions via base action
-	baseAct := a.Task.Action.BaseAction()
+	baseAct := completedAction.BaseAction()
 	switch baseAct {
 	case agent.ActFood_0:
 		a.Needs.Hunger = util.Clamp01(a.Needs.Hunger - needsCfg.EatGain)
@@ -142,18 +156,21 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	}
 
 	// Handle fixed actions
-	switch a.Task.Action {
+	switch completedAction {
 	case agent.ActTalkToPassenger:
-		a.Needs.Social = util.Clamp01(a.Needs.Social - needsCfg.SocialGain)
+		// Proportional reduction: diminishing returns on repeated TALKs
+		// E.g., at panic=0.50 with TalkPanicGain=0.15: delta=0.075, next=0.064, etc.
+		a.Needs.Social = util.Clamp01(a.Needs.Social * (1 - needsCfg.SocialGain))
+		a.Needs.Panic = util.Clamp01(a.Needs.Panic * (1 - needsCfg.TalkPanicGain))
 	case agent.ActEnterAirport:
 		if a.Stage == agent.StageToEntrance {
 			a.Stage = agent.StageToCheckin
-			stageBonus = 1.0
+			stageCompleted = true
 		}
 	case agent.ActCheckin:
 		if a.Stage == agent.StageToCheckin {
 			a.Stage = agent.StageToSecurity
-			stageBonus = 1.0
+			stageCompleted = true
 		}
 	case agent.ActSecurityEntry:
 		if a.Stage == agent.StageToSecurity {
@@ -163,7 +180,7 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 				a.PosNode = exit
 				a.Zone = airport.ZoneAirside
 				a.Stage = agent.StageToGate
-				stageBonus = 1.0
+				stageCompleted = true
 			}
 		}
 	case agent.ActBoard:
@@ -173,13 +190,46 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 			a.Boarded = true
 			a.BoardedAtSec = e.NowSec
 			a.Done = true
-			stageBonus = 1.0
+			stageCompleted = true
 		}
 	}
 
+	// Compute rewards (only in full phase for need-satisfying actions)
+	if phase == agent.PhaseFull && completedAction.IsNeedSatisfying() {
+		// Satisfaction bonus
+		var satBonus float32
+		if completedAction == agent.ActTalkToPassenger {
+			// TALK uses delta-based reward (Social + Panic improvement)
+			satBonus = TalkDeltaBonus(needsBefore, a.Needs, rewardCfg)
+		} else {
+			// Other actions use threshold-based satisfaction bonus
+			satBonus = SatisfactionBonus(completedAction, needValueBefore, rewardCfg)
+		}
+		totalReward += satBonus
+
+		// Side-effect penalty (drink bumps pee, eat bumps poo)
+		sideEffect := SideEffectPenalty(completedAction, a.Needs)
+		totalReward += sideEffect
+	}
+
+	// Stage bonus
+	if stageCompleted {
+		bonus := StageBonus(a.Stage, phase, rewardCfg)
+		totalReward += bonus
+
+		// Final state penalty when boarding (high needs at end = bad)
+		if a.Boarded && phase == agent.PhaseFull {
+			finalPenalty := FinalStatePenalty(a, rewardCfg)
+			totalReward += finalPenalty
+		}
+	}
+
+	// Apply total reward to agent's score
+	a.Score += totalReward
+
 	// Record timeline entry with needs snapshot before and after effects applied
 	a.Timeline = append(a.Timeline, agent.TimelineEntry{
-		Action:       actionForTimeline,
+		Action:       completedAction,
 		StartSec:     startSecForTimeline,
 		DurationSec:  duration,
 		QueueWaitSec: queueWaitForTimeline,
@@ -187,7 +237,7 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 		NeedsBefore:  needsBeforeTimeline, // Capture needs when action started
 		NeedsAfter:   a.Needs,             // Capture needs after action effects
 		ScoreBefore:  scoreBeforeTimeline, // Capture score when action started
-		ScoreAfter:   a.Score,             // Capture score after action (will be updated by training loop)
+		ScoreAfter:   a.Score,             // Capture score after all rewards applied
 		StageAfter:   a.Stage,             // Capture stage after action (shows progress)
 	})
 
@@ -196,5 +246,5 @@ func (e *Env) FinishTask(a *agent.Agent, needsCfg config.NeedsCfg) float32 {
 	a.QueueTickCounter = 0
 
 	a.Task = agent.Task{}
-	return stageBonus
+	return totalReward
 }

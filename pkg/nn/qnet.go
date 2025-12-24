@@ -123,7 +123,9 @@ func (q *QNet) ForwardBatch(batch [][]float32) [][]float32 {
 
 // TrainBatch performs Double DQN training with Pseudo-Huber loss.
 // Online network selects the best action, target network evaluates it.
-func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float32, delta float32) float32 {
+// Note: gamma is not passed here because tr.Discount already contains
+// the pre-computed variable-time discount factor gamma^(dt/baseStep).
+func (q *QNet) TrainBatch(batch []Transition, target *QNet, delta float32) float32 {
 	if len(batch) == 0 {
 		return 0
 	}
@@ -133,7 +135,10 @@ func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float32, delta
 
 	for i, tr := range batch {
 		inputs[i] = tr.S
-		qNow := q.Forward(tr.S)
+		// Clone qNow immediately to prevent buffer aliasing if Born reuses internal buffers
+		qNowRaw := q.Forward(tr.S)
+		qNow := make([]float32, len(qNowRaw))
+		copy(qNow, qNowRaw)
 
 		bellman := tr.R
 		if !tr.Done {
@@ -153,7 +158,7 @@ func (q *QNet) TrainBatch(batch []Transition, target *QNet, gamma float32, delta
 			// Target network evaluates that action
 			if bestAction >= 0 {
 				qNextTarget := target.Forward(tr.S2)
-				bellman = tr.R + gamma*qNextTarget[bestAction]
+				bellman = tr.R + tr.Discount*qNextTarget[bestAction]
 			}
 		}
 
@@ -207,13 +212,10 @@ func (q *QNet) trainStepHuber(inputs [][]float32, targets [][]float32, delta flo
 	// Compute Pseudo-Huber loss
 	loss := q.pseudoHuberLoss(output, targetTensor, delta)
 
-	// Stop recording
-	q.backend.Tape().StopRecording()
-
-	// Backward pass
+	// Backward pass (must happen while tape is still recording)
 	grads := autodiff.Backward(loss, q.backend)
 
-	// Clear tape for next iteration
+	// Clear tape for next iteration (StopRecording not needed before Clear)
 	q.backend.Tape().Clear()
 
 	// Optimizer step
@@ -228,6 +230,8 @@ func (q *QNet) trainStepHuber(inputs [][]float32, targets [][]float32, delta flo
 }
 
 // pseudoHuberLoss computes Pseudo-Huber loss between predictions and targets.
+// NOTE: Born's DivScalar/AddScalar/MulScalar break gradient tracking.
+// This implementation avoids scalar ops by using tensor ops with broadcast.
 func (q *QNet) pseudoHuberLoss(predictions, targets *tensor.Tensor[float32, BornBackend], delta float32) *tensor.Tensor[float32, BornBackend] {
 	// Guard against zero/tiny delta
 	if delta < 1e-6 {
@@ -237,23 +241,55 @@ func (q *QNet) pseudoHuberLoss(predictions, targets *tensor.Tensor[float32, Born
 	// diff = predictions - targets
 	diff := predictions.Sub(targets)
 
-	// scaled = diff / delta
-	scaled := diff.DivScalar(delta)
+	// Create scalar tensors for delta operations
+	shape := predictions.Shape()
+	numElements := 1
+	for _, d := range shape {
+		numElements *= d
+	}
+
+	// invDelta tensor (1/delta for each element)
+	invDeltaData := make([]float32, numElements)
+	invDelta := float32(1.0) / delta
+	for i := range invDeltaData {
+		invDeltaData[i] = invDelta
+	}
+	invDeltaTensor, _ := tensor.FromSlice(invDeltaData, shape, q.backend)
+
+	// ones tensor
+	onesData := make([]float32, numElements)
+	for i := range onesData {
+		onesData[i] = 1.0
+	}
+	onesTensor, _ := tensor.FromSlice(onesData, shape, q.backend)
+
+	// deltaSquared tensor
+	deltaSqData := make([]float32, numElements)
+	deltaSq := delta * delta
+	for i := range deltaSqData {
+		deltaSqData[i] = deltaSq
+	}
+	deltaSqTensor, _ := tensor.FromSlice(deltaSqData, shape, q.backend)
+
+	// scaled = diff * (1/delta)
+	scaled := diff.Mul(invDeltaTensor)
 
 	// squared = scaled^2
 	squared := scaled.Mul(scaled)
 
 	// inner = 1 + squared
-	inner := squared.AddScalar(float32(1.0))
+	inner := squared.Add(onesTensor)
 
 	// sqrt_inner = sqrt(1 + (x/delta)^2)
 	sqrtInner := inner.Sqrt()
 
+	// (sqrt(...) - 1)
+	sqrtMinusOne := sqrtInner.Sub(onesTensor)
+
 	// loss_per_element = delta^2 * (sqrt(...) - 1)
-	lossPerElement := sqrtInner.AddScalar(float32(-1.0)).MulScalar(delta * delta)
+	lossPerElement := sqrtMinusOne.Mul(deltaSqTensor)
 
 	// Mean over all elements (reduce all dims)
-	shape := lossPerElement.Shape()
 	result := lossPerElement
 	for dim := len(shape) - 1; dim >= 0; dim-- {
 		result = result.MeanDim(dim, false)
@@ -264,10 +300,17 @@ func (q *QNet) pseudoHuberLoss(predictions, targets *tensor.Tensor[float32, Born
 
 // SyncTarget creates a copy of the network for use as a target network.
 // This is an in-memory operation without file I/O.
+// Deprecated: Use NewQNet once + SyncWeightsTo for better performance.
 func (q *QNet) SyncTarget() *QNet {
 	target := NewQNet(q.lr, q.useGPU)
 	target.copyWeightsFrom(q)
 	return target
+}
+
+// SyncWeightsTo copies weights to an existing target network.
+// More efficient than SyncTarget() as it reuses the existing network.
+func (q *QNet) SyncWeightsTo(target *QNet) {
+	target.copyWeightsFrom(q)
 }
 
 // copyWeightsFrom copies weights from another QNet.

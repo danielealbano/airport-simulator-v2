@@ -124,7 +124,7 @@ func TestTrainBatch(t *testing.T) {
 	// Run multiple training steps
 	var losses []float32
 	for i := 0; i < 10; i++ {
-		loss := qnet.TrainBatch(batch, target, 0.99, 1.0)
+		loss := qnet.TrainBatch(batch, target, 1.0)
 		losses = append(losses, loss)
 	}
 
@@ -177,10 +177,10 @@ func TestGradientFlow(t *testing.T) {
 	}
 
 	// Run multiple training steps
-	loss1 := qnet.TrainBatch(batch, target, 0.99, 1.0)
+	loss1 := qnet.TrainBatch(batch, target, 1.0)
 	var loss2 float32
 	for i := 0; i < 10; i++ {
-		loss2 = qnet.TrainBatch(batch, target, 0.99, 1.0)
+		loss2 = qnet.TrainBatch(batch, target, 1.0)
 	}
 
 	t.Logf("Initial loss: %f, Final loss: %f", loss1, loss2)
@@ -269,7 +269,7 @@ func TestDQNTraining(t *testing.T) {
 	}
 
 	// Run training
-	loss := qnet.TrainBatch(batch, target, 0.99, 1.0)
+	loss := qnet.TrainBatch(batch, target, 1.0)
 
 	if loss < 0 {
 		t.Errorf("loss should be non-negative, got %f", loss)

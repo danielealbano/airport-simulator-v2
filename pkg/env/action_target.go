@@ -57,17 +57,28 @@ type nodeCandidate struct {
 }
 
 // GetTopCandidates returns the top N nearest nodes of a given type, sorted by distance.
+// Filters out unreachable nodes and nodes with full queues.
 func (e *Env) GetTopCandidates(a *agent.Agent, nodeType airport.NodeType, n int) []int {
 	nodes := e.Airport.GetNodesByTypeZone(a.Zone, nodeType)
 	if len(nodes) == 0 {
 		return nil
 	}
 
+	// Skip capacity check if: queues disabled OR (queues+waits enabled AND allow-full)
+	skipCapacityCheck := !e.EnableQueues || (e.EnableQueueWait && e.AllowFullQueues)
+
 	candidates := make([]nodeCandidate, 0, len(nodes))
 	for _, id := range nodes {
 		dist := e.Airport.Distance(a.PosNode, id)
 		if math.IsInf(float64(dist), 1) {
 			continue // Unreachable
+		}
+		// Skip nodes with full queues (unless capacity check is skipped)
+		if !skipCapacityCheck {
+			node := e.Airport.Nodes[id]
+			if node.Type.HasCapacityLimit() && e.Queues.IsQueueFull(id, node.Capacity) {
+				continue
+			}
 		}
 		candidates = append(candidates, nodeCandidate{nodeID: id, dist: dist})
 	}
@@ -94,14 +105,26 @@ func (e *Env) GetTopCandidates(a *agent.Agent, nodeType airport.NodeType, n int)
 }
 
 // CandidateCount returns how many candidates are available for a POI type.
+// Filters out unreachable nodes and nodes with full queues (if queue limits enabled).
 func (e *Env) CandidateCount(a *agent.Agent, nodeType airport.NodeType) int {
+	// Skip capacity check if: queues disabled OR (queues+waits enabled AND allow-full)
+	skipCapacityCheck := !e.EnableQueues || (e.EnableQueueWait && e.AllowFullQueues)
+
 	nodes := e.Airport.GetNodesByTypeZone(a.Zone, nodeType)
 	count := 0
 	for _, id := range nodes {
 		dist := e.Airport.Distance(a.PosNode, id)
-		if !math.IsInf(float64(dist), 1) {
-			count++
+		if math.IsInf(float64(dist), 1) {
+			continue // Unreachable
 		}
+		// Skip nodes with full queues (unless capacity check is skipped)
+		if !skipCapacityCheck {
+			node := e.Airport.Nodes[id]
+			if node.Type.HasCapacityLimit() && e.Queues.IsQueueFull(id, node.Capacity) {
+				continue
+			}
+		}
+		count++
 	}
 	return count
 }

@@ -361,11 +361,9 @@ type LegalActionsChecker struct {
 	Phase           CurriculumPhase
 	OtherAgentsNear bool // For TalkToPassenger
 	IsBoardingOpen  bool // For ActBoard
-	// IsQueueFull returns true if the queue at the given node is full.
-	// If nil, queues are assumed to never be full.
-	IsQueueFull func(nodeID int) bool
-	// CandidateCount returns how many reachable candidates exist for a POI type.
-	// If nil, assumes 3 candidates available for each type.
+	// CandidateCount returns how many valid candidates exist for a POI type.
+	// Valid candidates are reachable and have non-full queues.
+	// If nil, falls back to counting all nodes of that type in zone.
 	CandidateCount func(nodeType airport.NodeType) int
 }
 
@@ -469,51 +467,35 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Full phase: check POI availability and queue capacity
+	// Full phase: check POI availability
+	// CandidateCount already filters out unreachable nodes and full queues
 	z := agent.Zone
 
-	// candidateCount returns how many candidates are available for a node type
+	// candidateCount returns how many valid candidates are available for a node type
+	// (already filtered for reachability and queue availability)
 	candidateCount := func(t airport.NodeType) int {
 		if checker.CandidateCount != nil {
 			return checker.CandidateCount(t)
 		}
-		// Fallback: count nodes of this type in zone
+		// Fallback: count nodes of this type in zone (no queue filtering)
 		nodes := checker.Airport.GetNodesByTypeZone(z, t)
 		return len(nodes)
 	}
 
-	// hasAvailable checks if a POI type exists and has at least one non-full queue
-	hasAvailable := func(t airport.NodeType) bool {
-		nodes := checker.Airport.GetNodesByTypeZone(z, t)
-		if len(nodes) == 0 {
-			return false
-		}
-		// If no queue checking, any node is fine
-		if checker.IsQueueFull == nil {
-			return true
-		}
-		// Check if at least one node has a non-full queue
-		for _, nodeID := range nodes {
-			if !checker.IsQueueFull(nodeID) {
-				return true
-			}
-		}
-		return false // All queues are full
-	}
-
 	// setChoiceActions sets legality for a trio of indexed actions based on candidate count
+	// Since CandidateCount already filters out full queues, each indexed action
+	// is legal only if that specific candidate exists
 	setChoiceActions := func(base Action, nodeType airport.NodeType, extraCheck bool) {
 		if !extraCheck {
 			return
 		}
 		count := candidateCount(nodeType)
-		available := hasAvailable(nodeType)
-		// _0 is legal if at least 1 candidate and not all queues full
-		legal[base] = count >= 1 && available
-		// _1 is legal if at least 2 candidates
-		legal[base+1] = count >= 2 && available
-		// _2 is legal if at least 3 candidates
-		legal[base+2] = count >= 3 && available
+		// _0 is legal if at least 1 valid candidate
+		legal[base] = count >= 1
+		// _1 is legal if at least 2 valid candidates
+		legal[base+1] = count >= 2
+		// _2 is legal if at least 3 valid candidates
+		legal[base+2] = count >= 3
 	}
 
 	setChoiceActions(ActFood_0, airport.NodeFood, true)

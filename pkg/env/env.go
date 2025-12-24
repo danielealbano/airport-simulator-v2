@@ -30,19 +30,24 @@ func NewEpisodeStats() *EpisodeStats {
 
 // Env represents the simulation environment.
 type Env struct {
-	Airport   *airport.Airport
-	Grid      *airport.Grid      // Grid for cell-based movement and thermal
-	PathCache *airport.PathCache // Precomputed paths for fast pathfinding
-	Agents    []agent.Agent
-	Queues    *QueueManager
-	Flights   *FlightSchedule
-	Stats     *EpisodeStats
-	NowSec            float32
-	MaxDist           float32
-	WalkPath          bool                  // When true, agents walk through waypoints step-by-step
-	WaypointDecisions bool                  // When true, stop at each waypoint for model query; false = walk to destination
-	Phase             agent.CurriculumPhase // Current curriculum phase (affects urgency incidents)
-	rand              *rand.Rand
+	Airport             *airport.Airport
+	Grid                *airport.Grid      // Grid for cell-based movement and thermal
+	PathCache           *airport.PathCache // Precomputed paths for fast pathfinding
+	Agents              []agent.Agent
+	Queues              *QueueManager
+	Flights             *FlightSchedule
+	Stats               *EpisodeStats
+	NowSec              float32
+	MaxDist             float32
+	WalkPath            bool                  // When true, agents walk through waypoints step-by-step
+	WaypointDecisions   bool                  // When true, stop at each waypoint for model query; false = walk to destination
+	EnableQueues        bool                  // When true, queues have capacity limits; when false, agents can always queue
+	EnableQueueWait     bool                  // When true, agents wait in queues; when false, agents served immediately
+	AllowFullQueues     bool                  // When true (and queues+waits enabled), agents can join full queues
+	DisableQueueAbandon bool                  // When true, agents never abandon queues once joined
+	ServiceTimeMult     float32               // Multiplier for service times (1.0 = normal)
+	Phase               agent.CurriculumPhase // Current curriculum phase (affects urgency incidents)
+	rand                *rand.Rand
 }
 
 // pow32 computes x^y for float32 values.
@@ -52,19 +57,24 @@ func pow32(x, y float32) float32 {
 
 // NewEnv creates a new environment.
 // All agents start at time 0, flights depart at departAfterSec.
-func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float32, walkPath bool, waypointDecisions bool, rewCfg config.RewardCfg) *Env {
+func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float32, walkPath bool, waypointDecisions bool, enableQueues bool, enableQueueWait bool, allowFullQueues bool, disableQueueAbandon bool, serviceTimeMult float32, rewCfg config.RewardCfg) *Env {
 	r := rand.New(rand.NewSource(seed))
 
 	env := &Env{
-		Airport:           ap,
-		Agents:            make([]agent.Agent, numAgents),
-		Queues:            NewQueueManager(),
-		Stats:             NewEpisodeStats(),
-		NowSec:            0,
-		MaxDist:           ap.EstimateMaxDist(),
-		WalkPath:          walkPath,
-		WaypointDecisions: waypointDecisions,
-		rand:              r,
+		Airport:             ap,
+		Agents:              make([]agent.Agent, numAgents),
+		Queues:              NewQueueManager(),
+		Stats:               NewEpisodeStats(),
+		NowSec:              0,
+		MaxDist:             ap.EstimateMaxDist(),
+		WalkPath:            walkPath,
+		WaypointDecisions:   waypointDecisions,
+		EnableQueues:        enableQueues,
+		EnableQueueWait:     enableQueueWait,
+		AllowFullQueues:     allowFullQueues,
+		DisableQueueAbandon: disableQueueAbandon,
+		ServiceTimeMult:     serviceTimeMult,
+		rand:                r,
 	}
 
 	// Build flight schedule from gates - all flights depart at same time
@@ -178,7 +188,8 @@ func (e *Env) updateNeeds(a *agent.Agent, dt float32, cfg config.NeedsCfg, rewCf
 	blockedNeed := agent.NeedIdxNone
 	if a.Task.Active {
 		isBeingServed := true
-		if a.Task.Action.RequiresPOI() && a.Task.TargetNode >= 0 {
+		// Only check queue position if queue waits are enabled
+		if e.EnableQueueWait && a.Task.Action.RequiresPOI() && a.Task.TargetNode >= 0 {
 			if q := e.Queues.Get(a.Task.TargetNode); q != nil {
 				isBeingServed = q.IsAtFront(a.ID)
 			}

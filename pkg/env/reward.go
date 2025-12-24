@@ -1,27 +1,16 @@
 package env
 
 import (
+	"math"
+
 	"github.com/danielealbano/airport-simulator/pkg/agent"
 	"github.com/danielealbano/airport-simulator/pkg/config"
 )
 
-// thresholdPenalty returns penalty only when need exceeds threshold.
-// Uses linear scaling above threshold: (needValue - threshold) * rate.
-func thresholdPenalty(needValue, threshold, rate float32) float32 {
-	if needValue <= threshold {
-		return 0
-	}
-	excess := needValue - threshold
-	return rate * excess
-}
-
-// criticalPenalty returns extra quadratic penalty when need is dangerously high.
-func criticalPenalty(needValue, threshold, penalty float32) float32 {
-	if needValue < threshold {
-		return 0
-	}
-	excess := (needValue - threshold) / (1 - threshold)
-	return penalty * excess * excess
+// continuousPenalty computes continuous penalty: weight * need^power.
+// This provides gradient signal at all need levels, with superlinear scaling.
+func continuousPenalty(need, weight, power float32) float32 {
+	return weight * float32(math.Pow(float64(need), float64(power)))
 }
 
 // RewardTick computes the per-tick reward for an agent.
@@ -38,22 +27,16 @@ func (e *Env) RewardTick(a *agent.Agent, cfg config.RewardCfg, dt float32, phase
 
 	// Only apply needs shaping in full phase
 	if phase == agent.PhaseFull {
-		// Threshold-based penalties: only penalize when need exceeds threshold
-		r -= thresholdPenalty(a.Needs.Hunger, cfg.NeedThresholdHunger, cfg.NeedPenaltyHunger) * dt
-		r -= thresholdPenalty(a.Needs.Thirst, cfg.NeedThresholdThirst, cfg.NeedPenaltyThirst) * dt
-		r -= thresholdPenalty(a.Needs.Pee, cfg.NeedThresholdPee, cfg.NeedPenaltyPee) * dt
-		r -= thresholdPenalty(a.Needs.Poo, cfg.NeedThresholdPoo, cfg.NeedPenaltyPoo) * dt
-		r -= thresholdPenalty(a.Needs.Tired, cfg.NeedThresholdTired, cfg.NeedPenaltyTired) * dt
-		r -= thresholdPenalty(a.Needs.Social, cfg.NeedThresholdSocial, cfg.NeedPenaltySocial) * dt
-		r -= thresholdPenalty(a.Needs.Panic, cfg.NeedThresholdPanic, cfg.NeedPenaltyPanic) * dt
-
-		// Critical penalties: extra punishment for dangerously high needs (>85%)
-		r -= criticalPenalty(a.Needs.Hunger, cfg.CriticalThreshold, cfg.CriticalPenaltyBase) * dt
-		r -= criticalPenalty(a.Needs.Thirst, cfg.CriticalThreshold, cfg.CriticalPenaltyBase) * dt
-		r -= criticalPenalty(a.Needs.Pee, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*1.5) * dt
-		r -= criticalPenalty(a.Needs.Poo, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*2.0) * dt
-		r -= criticalPenalty(a.Needs.Tired, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*0.5) * dt
-		r -= criticalPenalty(a.Needs.Panic, cfg.CriticalThreshold, cfg.CriticalPenaltyBase*2.0) * dt
+		// Continuous need penalties: penalty = weight * need^power per second
+		// Provides gradient signal at all levels, higher needs hurt more
+		power := cfg.NeedPenaltyPower
+		r -= continuousPenalty(a.Needs.Hunger, cfg.NeedPenaltyHunger, power) * dt
+		r -= continuousPenalty(a.Needs.Thirst, cfg.NeedPenaltyThirst, power) * dt
+		r -= continuousPenalty(a.Needs.Pee, cfg.NeedPenaltyPee, power) * dt
+		r -= continuousPenalty(a.Needs.Poo, cfg.NeedPenaltyPoo, power) * dt
+		r -= continuousPenalty(a.Needs.Tired, cfg.NeedPenaltyTired, power) * dt
+		r -= continuousPenalty(a.Needs.Social, cfg.NeedPenaltySocial, power) * dt
+		r -= continuousPenalty(a.Needs.Panic, cfg.NeedPenaltyPanic, power) * dt
 	}
 
 	return r
@@ -149,12 +132,51 @@ func SideEffectPenalty(act agent.Action, needs agent.Needs) float32 {
 	switch act.BaseAction() {
 	case agent.ActDrink_0:
 		if needs.Pee > threshold {
-			return -8.0 * needs.Pee // -3.2 to -8.0
+			return -3.0
 		}
 	case agent.ActFood_0:
 		if needs.Poo > threshold {
-			return -5.0 * needs.Poo // -2.0 to -5.0
+			return -3.0
 		}
 	}
 	return 0
+}
+
+// TalkDeltaBonus computes reward for TALK based on actual need improvement.
+// Reward = TalkPanicCoeff * panic_delta + TalkSocialCoeff * social_delta
+// Returns wasteful penalty if both deltas are tiny (no meaningful improvement).
+func TalkDeltaBonus(needsBefore, needsAfter agent.Needs, cfg config.RewardCfg) float32 {
+	socialDelta := needsBefore.Social - needsAfter.Social
+	panicDelta := needsBefore.Panic - needsAfter.Panic
+
+	// Wasteful if no meaningful improvement
+	if socialDelta+panicDelta < cfg.TalkWastefulThreshold {
+		return cfg.SatisfactionWastefulPenalty
+	}
+
+	return cfg.TalkPanicCoeff*panicDelta + cfg.TalkSocialCoeff*socialDelta
+}
+
+// GetNeedValueForAction returns the current need value that the action will satisfy.
+func GetNeedValueForAction(a *agent.Agent, act agent.Action) float32 {
+	switch act.TargetNeedIndex() {
+	case agent.NeedIdxHunger:
+		return a.Needs.Hunger
+	case agent.NeedIdxThirst:
+		return a.Needs.Thirst
+	case agent.NeedIdxPee:
+		return a.Needs.Pee
+	case agent.NeedIdxPoo:
+		return a.Needs.Poo
+	case agent.NeedIdxTired:
+		return a.Needs.Tired
+	case agent.NeedIdxSocial:
+		return a.Needs.Social
+	case agent.NeedIdxPanic:
+		return a.Needs.Panic
+	case agent.NeedIdxSmoke:
+		return a.Needs.Smoke
+	default:
+		return 0
+	}
 }

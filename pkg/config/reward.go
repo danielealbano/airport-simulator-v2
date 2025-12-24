@@ -7,7 +7,7 @@ import "errors"
 type RewardCfg struct {
 	TimePenaltyPerSec float32
 
-	// Need penalty rates (applied only when need exceeds threshold)
+	// Need penalty weights (continuous penalty = weight * need^power per second)
 	NeedPenaltyHunger float32
 	NeedPenaltyThirst float32
 	NeedPenaltyPee    float32
@@ -16,18 +16,9 @@ type RewardCfg struct {
 	NeedPenaltySocial float32
 	NeedPenaltyPanic  float32
 
-	// Thresholds: penalties only apply when need exceeds these values
-	NeedThresholdHunger float32
-	NeedThresholdThirst float32
-	NeedThresholdPee    float32
-	NeedThresholdPoo    float32
-	NeedThresholdTired  float32
-	NeedThresholdSocial float32
-	NeedThresholdPanic  float32
-
-	// Critical threshold: extra penalty when needs get dangerously high
-	CriticalThreshold   float32
-	CriticalPenaltyBase float32
+	// Power exponent for continuous need penalties (1.0 = linear, 2.0 = quadratic)
+	// Default 1.5 provides superlinear scaling (higher needs hurt more)
+	NeedPenaltyPower float32
 
 	StageBonusEntrance float32 // Entering airport from drop zone
 	StageBonusCheckin  float32
@@ -51,6 +42,12 @@ type RewardCfg struct {
 	// Penalty for satisfying needs when they're very low (wasteful action)
 	SatisfactionWastefulPenalty float32
 
+	// TALK delta-based reward coefficients
+	// Reward = TalkPanicCoeff * panic_delta + TalkSocialCoeff * social_delta
+	TalkSocialCoeff       float32 // Coefficient for Social need delta
+	TalkPanicCoeff        float32 // Coefficient for Panic need delta (higher = calming valued more)
+	TalkWastefulThreshold float32 // Min combined delta to avoid wasteful penalty
+
 	// Starting score compensation for longer wait times
 	// Formula: StartingScoreBase * pow(waitHours, StartingScoreExponent)
 	StartingScoreBase     float32
@@ -64,12 +61,6 @@ type RewardCfg struct {
 	IncidentPooPenalty      float32 // Penalty for poo accident
 	IncidentCollapsePenalty float32 // Penalty for exhaustion collapse
 
-	// Action change penalty (discourages erratic behavior)
-	ActionChangePenalty float32 // Penalty for changing action/destination mid-journey
-
-	// Continuation bonus (rewards commitment to a plan)
-	ContinuationBonus float32 // Bonus for each decision that maintains the same destination
-
 	// Repetition penalty (discourages spamming same action type)
 	RepetitionPenalty   float32 // Penalty for repeating same action type excessively
 	RepetitionThreshold int     // Number of repetitions before penalty applies (default: 5)
@@ -80,7 +71,7 @@ func DefaultRewardCfg() RewardCfg {
 	return RewardCfg{
 		TimePenaltyPerSec: 0.0005, // Reduced: ~1.8 penalty per hour
 
-		// Need penalties (reduced, only apply above threshold)
+		// Need penalties (continuous: penalty = weight * need^power per second)
 		NeedPenaltyHunger: 0.008, // Low - being hungry isn't terrible
 		NeedPenaltyThirst: 0.010, // Low - being thirsty is tolerable
 		NeedPenaltyPee:    0.015, // Medium - can hold it but uncomfortable
@@ -89,18 +80,8 @@ func DefaultRewardCfg() RewardCfg {
 		NeedPenaltySocial: 0.003, // Minimal - social needs aren't urgent
 		NeedPenaltyPanic:  0.010, // Reduced from 0.025 - prevent panic from dominating training
 
-		// Thresholds: no penalty below these values
-		NeedThresholdHunger: 0.50, // Penalty only when moderately hungry
-		NeedThresholdThirst: 0.50, // Penalty only when moderately thirsty
-		NeedThresholdPee:    0.60, // Penalty only when really need to go
-		NeedThresholdPoo:    0.60, // Penalty only when really need to go
-		NeedThresholdTired:  0.70, // Penalty only when very tired
-		NeedThresholdSocial: 0.80, // Penalty only when very lonely
-		NeedThresholdPanic:  0.30, // Panic starts hurting earlier
-
-		// Critical: extra penalty when needs are dangerously high (>85%)
-		CriticalThreshold:   0.85,
-		CriticalPenaltyBase: 0.25, // Reduced from 0.5 - prevent catastrophic penalties
+		// Power exponent: 1.5 = superlinear (high needs hurt more than proportionally)
+		NeedPenaltyPower: 1.5,
 
 		StageBonusEntrance: 10.0,   // Entering airport
 		StageBonusCheckin:  50.0,   // Completed check-in
@@ -118,7 +99,12 @@ func DefaultRewardCfg() RewardCfg {
 
 		// Satisfaction bonus: reward for satisfying needs (scales with need level)
 		SatisfactionBonusPerUnit:    8.0,
-		SatisfactionWastefulPenalty: -8.0, // Increased from -2.0 to discourage wasteful actions
+		SatisfactionWastefulPenalty: -2.0, // Mild penalty for wasteful actions
+
+		// TALK delta-based reward: panic weighted higher (calming is primary benefit)
+		TalkSocialCoeff:       4.0,  // Social delta coefficient
+		TalkPanicCoeff:        8.0,  // Panic delta coefficient (higher weight)
+		TalkWastefulThreshold: 0.05, // Min combined delta to get reward
 
 		StartingScoreBase:     4.0,
 		StartingScoreExponent: 1.0,
@@ -128,10 +114,6 @@ func DefaultRewardCfg() RewardCfg {
 		IncidentPeePenalty:      -100.0, // Severe penalty for pee accident
 		IncidentPooPenalty:      -100.0, // Severe penalty for poo accident
 		IncidentCollapsePenalty: -100.0, // Severe penalty for exhaustion collapse
-
-		ActionChangePenalty: -2.0, // Significant penalty for changing action/destination
-
-		ContinuationBonus: 0.1, // Small reward for maintaining same destination
 
 		RepetitionPenalty:   -1.0, // Penalty for repeating same action type excessively
 		RepetitionThreshold: 5,    // 5 repetitions before penalty applies
@@ -167,35 +149,9 @@ func (c RewardCfg) Validate() error {
 		return errors.New("NeedPenaltyPanic must be non-negative")
 	}
 
-	// Need thresholds should be in [0, 1]
-	if c.NeedThresholdHunger < 0 || c.NeedThresholdHunger > 1 {
-		return errors.New("NeedThresholdHunger must be in [0, 1]")
-	}
-	if c.NeedThresholdThirst < 0 || c.NeedThresholdThirst > 1 {
-		return errors.New("NeedThresholdThirst must be in [0, 1]")
-	}
-	if c.NeedThresholdPee < 0 || c.NeedThresholdPee > 1 {
-		return errors.New("NeedThresholdPee must be in [0, 1]")
-	}
-	if c.NeedThresholdPoo < 0 || c.NeedThresholdPoo > 1 {
-		return errors.New("NeedThresholdPoo must be in [0, 1]")
-	}
-	if c.NeedThresholdTired < 0 || c.NeedThresholdTired > 1 {
-		return errors.New("NeedThresholdTired must be in [0, 1]")
-	}
-	if c.NeedThresholdSocial < 0 || c.NeedThresholdSocial > 1 {
-		return errors.New("NeedThresholdSocial must be in [0, 1]")
-	}
-	if c.NeedThresholdPanic < 0 || c.NeedThresholdPanic > 1 {
-		return errors.New("NeedThresholdPanic must be in [0, 1]")
-	}
-
-	// Critical threshold should be in (0, 1]
-	if c.CriticalThreshold <= 0 || c.CriticalThreshold > 1 {
-		return errors.New("CriticalThreshold must be in (0, 1]")
-	}
-	if c.CriticalPenaltyBase < 0 {
-		return errors.New("CriticalPenaltyBase must be non-negative")
+	// Need penalty power should be in [1, 2]
+	if c.NeedPenaltyPower < 1 || c.NeedPenaltyPower > 2 {
+		return errors.New("NeedPenaltyPower must be in [1, 2]")
 	}
 
 	// Stage bonuses should be positive
@@ -244,16 +200,6 @@ func (c RewardCfg) Validate() error {
 		return errors.New("IncidentCollapsePenalty must be non-positive")
 	}
 
-	// Action change penalty should be negative or zero
-	if c.ActionChangePenalty > 0 {
-		return errors.New("ActionChangePenalty must be non-positive")
-	}
-
-	// Continuation bonus should be non-negative
-	if c.ContinuationBonus < 0 {
-		return errors.New("ContinuationBonus must be non-negative")
-	}
-
 	// Repetition penalty should be negative or zero
 	if c.RepetitionPenalty > 0 {
 		return errors.New("RepetitionPenalty must be non-positive")
@@ -262,6 +208,17 @@ func (c RewardCfg) Validate() error {
 	// Repetition threshold should be positive
 	if c.RepetitionThreshold <= 0 {
 		return errors.New("RepetitionThreshold must be positive")
+	}
+
+	// TALK delta coefficients should be non-negative
+	if c.TalkSocialCoeff < 0 {
+		return errors.New("TalkSocialCoeff must be non-negative")
+	}
+	if c.TalkPanicCoeff < 0 {
+		return errors.New("TalkPanicCoeff must be non-negative")
+	}
+	if c.TalkWastefulThreshold < 0 || c.TalkWastefulThreshold > 1 {
+		return errors.New("TalkWastefulThreshold must be in [0, 1]")
 	}
 
 	return nil

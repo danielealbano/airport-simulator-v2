@@ -116,6 +116,13 @@ func main() {
 		// Starting score scaling
 		startScoreBase = flag.Float64("start-score-base", 4.0, "starting score base per hour of wait")
 		startScoreExp  = flag.Float64("start-score-exp", 1.3, "starting score exponent for scaling")
+
+		// Queue behavior
+		enableQueues        = flag.Bool("enable-queues", false, "enable queue capacity limits (default: agents can always queue)")
+		enableQueueWait     = flag.Bool("enable-queue-wait", false, "enable queue wait times (default: agents served immediately)")
+		allowFullQueues     = flag.Bool("allow-full-queues", false, "allow agents to join queues even when full (requires --enable-queues and --enable-queue-wait)")
+		disableQueueAbandon = flag.Bool("disable-queue-abandon", false, "prevent agents from abandoning queues")
+		serviceTimeMult     = flag.Float64("service-time-mult", 1.0, "multiplier for service times (1.0 = normal)")
 	)
 	flag.Parse()
 
@@ -174,8 +181,13 @@ func main() {
 		EvalEvery:        *evalEvery,
 		EvalEpisodes:     *evalEpisodes,
 		EvalMinEps:       *evalMinEps,
-		SaveEvery:        *saveEvery,
-		OutDir:           *outDir,
+		SaveEvery:           *saveEvery,
+		OutDir:              *outDir,
+		EnableQueues:        *enableQueues,
+		EnableQueueWait:     *enableQueueWait,
+		AllowFullQueues:     *allowFullQueues,
+		DisableQueueAbandon: *disableQueueAbandon,
+		ServiceTimeMult:     *serviceTimeMult,
 	}
 
 	airportCfg := airport.GenerateCfg{

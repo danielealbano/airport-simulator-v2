@@ -12,7 +12,7 @@ func TestNewEnv(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 
-	env := NewEnv(ap, 10, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 10, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	if len(env.Agents) != 10 {
 		t.Errorf("expected 10 agents, got %d", len(env.Agents))
@@ -35,7 +35,7 @@ func TestEnvTick(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 	rewCfg := config.DefaultRewardCfg()
-	env := NewEnv(ap, 5, 42, 60*60, false, true, rewCfg)
+	env := NewEnv(ap, 5, 42, 60*60, false, true, false, false, false, false, 1.0, rewCfg)
 	needsCfg := config.DefaultNeedsCfg()
 
 	initialTime := env.NowSec
@@ -63,7 +63,7 @@ func TestEnvFlightMissed(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 	rewCfg := config.DefaultRewardCfg()
-	env := NewEnv(ap, 1, 42, 100, false, true, rewCfg) // Very short departure time
+	env := NewEnv(ap, 1, 42, 100, false, true, false, false, false, false, 1.0, rewCfg) // Very short departure time
 	needsCfg := config.DefaultNeedsCfg()
 
 	// Get actual departure time
@@ -84,7 +84,7 @@ func TestEnvFlightMissed(t *testing.T) {
 func TestStartWalking(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	target := a.CheckinNode
@@ -106,7 +106,7 @@ func TestWalkingProgress(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 	rewCfg := config.DefaultRewardCfg()
-	env := NewEnv(ap, 1, 42, 60*60, false, true, rewCfg)
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, rewCfg)
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -125,7 +125,7 @@ func TestWalkingProgress(t *testing.T) {
 func TestStartTask(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	env.StartTask(a, agent.ActWait, a.PosNode)
@@ -141,7 +141,7 @@ func TestStartTask(t *testing.T) {
 func TestFinishTask_Food(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -155,7 +155,7 @@ func TestFinishTask_Food(t *testing.T) {
 		TargetNode: foodNode,
 	}
 
-	env.FinishTask(a, needsCfg)
+	env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseFull)
 
 	if a.Needs.Hunger >= 0.8 {
 		t.Error("hunger should decrease after eating")
@@ -165,7 +165,7 @@ func TestFinishTask_Food(t *testing.T) {
 func TestStageProgress_Entrance(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -178,7 +178,7 @@ func TestStageProgress_Entrance(t *testing.T) {
 		TargetNode: a.EntranceNode,
 	}
 
-	env.FinishTask(a, needsCfg)
+	env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseCheckin)
 
 	if a.Stage != agent.StageToCheckin {
 		t.Errorf("stage should be ToCheckin, got %s", a.Stage.String())
@@ -188,7 +188,7 @@ func TestStageProgress_Entrance(t *testing.T) {
 func TestStageProgress_Checkin(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -202,7 +202,7 @@ func TestStageProgress_Checkin(t *testing.T) {
 		TargetNode: a.CheckinNode,
 	}
 
-	env.FinishTask(a, needsCfg)
+	env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseSecurity)
 
 	if a.Stage != agent.StageToSecurity {
 		t.Errorf("stage should be ToSecurity, got %s", a.Stage.String())
@@ -212,7 +212,7 @@ func TestStageProgress_Checkin(t *testing.T) {
 func TestStageProgress_NonProgressActionDoesNotAdvance(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -226,7 +226,7 @@ func TestStageProgress_NonProgressActionDoesNotAdvance(t *testing.T) {
 		TargetNode: a.CheckinNode,
 	}
 
-	env.FinishTask(a, needsCfg)
+	env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseCheckin)
 
 	if a.Stage != agent.StageToCheckin {
 		t.Errorf("non-progress action should not advance stage; expected to_checkin, got %s", a.Stage.String())
@@ -239,7 +239,7 @@ func TestStageProgress_NonProgressActionDoesNotAdvance(t *testing.T) {
 		TargetNode: a.CheckinNode,
 	}
 
-	env.FinishTask(a, needsCfg)
+	env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseCheckin)
 
 	if a.Stage != agent.StageToCheckin {
 		t.Errorf("wait action should not advance stage; expected to_checkin, got %s", a.Stage.String())
@@ -249,7 +249,7 @@ func TestStageProgress_NonProgressActionDoesNotAdvance(t *testing.T) {
 func TestChooseTargetForAction(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -292,7 +292,7 @@ func TestChooseTargetForAction_IndexedActions(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	cfg.FoodZone0 = 3 // Ensure we have at least 3 food nodes in landside
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	a.Zone = airport.ZoneLandside
@@ -329,7 +329,7 @@ func TestChooseTargetForAction_IndexedActions(t *testing.T) {
 func TestHasNearbyAgents(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 2, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 2, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -350,7 +350,7 @@ func TestHasNearbyAgents(t *testing.T) {
 func TestAllDone(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 2, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 2, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	if env.AllDone() {
 		t.Error("not all agents should be done initially")
@@ -368,7 +368,7 @@ func TestAllDone(t *testing.T) {
 func TestObserve(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	legal := make([]bool, agent.ActionCount)
@@ -388,22 +388,22 @@ func TestObserve(t *testing.T) {
 }
 
 func TestObsSize(t *testing.T) {
-	// ObsSize = SelfDim (98) + ActionCount (30) * ActionDim (8) = 338
-	// SelfDim breakdown: 44 base - 1 prevAction + 30 one-hot + 23 history + 2 abandon = 98
+	// ObsSize = SelfDim (130) + ActionCount (30) * ActionDim (8) = 370
+	// SelfDim breakdown: 98 base + 30 queued action one-hot + 1 estimated wait + 1 service time = 130
 	expected := SelfDim + agent.ActionCount*ActionDim
 	if ObsSize != expected {
 		t.Errorf("ObsSize should be %d, got %d", expected, ObsSize)
 	}
 
-	// Verify dimensions (includes one-hot prevAction, action history, and abandon tracking)
-	if SelfDim != 98 {
-		t.Errorf("SelfDim should be 98, got %d", SelfDim)
+	// Verify dimensions (includes one-hot prevAction, action history, abandon tracking, and queue state)
+	if SelfDim != 130 {
+		t.Errorf("SelfDim should be 130, got %d", SelfDim)
 	}
 	if ActionDim != 8 {
 		t.Errorf("ActionDim should be 8, got %d", ActionDim)
 	}
-	if ObsSize != 338 {
-		t.Errorf("ObsSize should be 338, got %d", ObsSize)
+	if ObsSize != 370 {
+		t.Errorf("ObsSize should be 370, got %d", ObsSize)
 	}
 }
 
@@ -431,7 +431,7 @@ func TestIsInQueue(t *testing.T) {
 func TestCanAbandonQueue_Security(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -455,7 +455,7 @@ func TestUrgencySystem_TriggersAt100Percent(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 	rewCfg := config.DefaultRewardCfg()
-	env := NewEnv(ap, 1, 42, 60*60, false, true, rewCfg)
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, rewCfg)
 	needsCfg := config.DefaultNeedsCfg()
 
 	// Urgency only triggers in PhaseFull
@@ -484,7 +484,7 @@ func TestUrgencySystem_NoIncidentBelow100Percent(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 	rewCfg := config.DefaultRewardCfg()
-	env := NewEnv(ap, 1, 42, 60*60, false, true, rewCfg)
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, rewCfg)
 	needsCfg := config.DefaultNeedsCfg()
 
 	// Urgency only triggers in PhaseFull
@@ -513,7 +513,7 @@ func TestUrgencySystem_TriggersIncident(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 	rewCfg := config.DefaultRewardCfg()
-	env := NewEnv(ap, 1, 42, 60*60, false, true, rewCfg)
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, rewCfg)
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -544,8 +544,8 @@ func TestUrgencySystem_DeterministicAt100Percent(t *testing.T) {
 	needsCfg := config.DefaultNeedsCfg()
 
 	// Create two environments with different control traits
-	env1 := NewEnv(ap, 1, 42, 60*60, false, true, rewCfg)
-	env2 := NewEnv(ap, 1, 43, 60*60, false, true, rewCfg)
+	env1 := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, rewCfg)
+	env2 := NewEnv(ap, 1, 43, 60*60, false, true, false, false, false, false, 1.0, rewCfg)
 
 	// Urgency only triggers in PhaseFull
 	env1.Phase = agent.PhaseFull
@@ -590,7 +590,7 @@ func TestGetTopCandidates(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	cfg.FoodZone0 = 5 // Ensure enough food nodes in landside
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	a.Zone = airport.ZoneLandside
@@ -618,7 +618,7 @@ func TestCandidateCount(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	cfg.FoodZone0 = 4 // Set food count in landside
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	a.Zone = airport.ZoneLandside
@@ -644,7 +644,7 @@ func TestCandidateCount(t *testing.T) {
 func TestFinishTask_IndexedActions(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -658,7 +658,7 @@ func TestFinishTask_IndexedActions(t *testing.T) {
 		TargetNode: foodNode,
 	}
 
-	env.FinishTask(a, needsCfg)
+	env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseFull)
 
 	if a.Needs.Hunger >= 0.8 {
 		t.Error("hunger should decrease after eating with indexed action")
@@ -676,7 +676,7 @@ func TestQueueDecisionInterval(t *testing.T) {
 func TestChooseTargetForAction_PostSecurityCannotGetLandsideTarget(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -702,7 +702,7 @@ func TestChooseTargetForAction_PostSecurityCannotGetLandsideTarget(t *testing.T)
 func TestPostSecurityAgentStaysInAirside(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 
@@ -726,7 +726,7 @@ func TestPostSecurityAgentStaysInAirside(t *testing.T) {
 	}
 
 	needsCfg := config.DefaultNeedsCfg()
-	env.FinishTask(a, needsCfg)
+	env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseSecurity)
 
 	// Verify post-security state
 	if a.Stage != agent.StageToGate {
@@ -761,7 +761,7 @@ func TestStartWalking_WalkPathMode(t *testing.T) {
 	grid := result.Grid
 	pathCache := airport.NewPathCache(grid)
 
-	env := NewEnv(ap, 1, 42, 60*60, true, true, config.DefaultRewardCfg()) // walkPath = true
+	env := NewEnv(ap, 1, 42, 60*60, true, true, false, false, false, false, 1.0, config.DefaultRewardCfg()) // walkPath = true
 	env.Grid = grid
 	env.PathCache = pathCache
 
@@ -798,7 +798,7 @@ func TestStartWalking_WalkPathMode(t *testing.T) {
 func TestStartTask_CheckinAction_JoinsQueue(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 
 	a := &env.Agents[0]
 	checkinNode := a.CheckinNode
@@ -825,7 +825,7 @@ func TestStartTask_CheckinAction_JoinsQueue(t *testing.T) {
 func TestFinishTask_EnterAirport_TransitionsStage(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -838,7 +838,7 @@ func TestFinishTask_EnterAirport_TransitionsStage(t *testing.T) {
 		TargetNode: a.EntranceNode,
 	}
 
-	stageBonus := env.FinishTask(a, needsCfg)
+	stageBonus := env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseCheckin)
 
 	if a.Stage != agent.StageToCheckin {
 		t.Errorf("stage should be ToCheckin after enter airport, got %s", a.Stage.String())
@@ -851,7 +851,7 @@ func TestFinishTask_EnterAirport_TransitionsStage(t *testing.T) {
 func TestFinishTask_Board_CompletesJourney(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
-	env := NewEnv(ap, 1, 42, 60*60, false, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	needsCfg := config.DefaultNeedsCfg()
 
 	a := &env.Agents[0]
@@ -865,7 +865,7 @@ func TestFinishTask_Board_CompletesJourney(t *testing.T) {
 		TargetNode: a.GateNode,
 	}
 
-	stageBonus := env.FinishTask(a, needsCfg)
+	stageBonus := env.FinishTask(a, needsCfg, config.DefaultRewardCfg(), agent.PhaseGate)
 
 	if a.Stage != agent.StageDone {
 		t.Errorf("stage should be Done after boarding, got %s", a.Stage.String())
@@ -890,7 +890,7 @@ func TestWalking_StopsAtWaypoint(t *testing.T) {
 	grid := result.Grid
 	pathCache := airport.NewPathCache(grid)
 
-	env := NewEnv(ap, 1, 42, 60*60, true, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, true, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	env.Grid = grid
 	env.PathCache = pathCache
 
@@ -949,7 +949,7 @@ func TestWalking_ContinueToSameDestination(t *testing.T) {
 	grid := result.Grid
 	pathCache := airport.NewPathCache(grid)
 
-	env := NewEnv(ap, 1, 42, 60*60, true, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, true, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	env.Grid = grid
 	env.PathCache = pathCache
 
@@ -1003,7 +1003,7 @@ func TestWalking_ChangeDestination(t *testing.T) {
 	grid := result.Grid
 	pathCache := airport.NewPathCache(grid)
 
-	env := NewEnv(ap, 1, 42, 60*60, true, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, true, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	env.Grid = grid
 	env.PathCache = pathCache
 
@@ -1059,7 +1059,7 @@ func TestWalking_ClearsIntendedDestinationOnArrival(t *testing.T) {
 	grid := result.Grid
 	pathCache := airport.NewPathCache(grid)
 
-	env := NewEnv(ap, 1, 42, 60*60, true, true, config.DefaultRewardCfg())
+	env := NewEnv(ap, 1, 42, 60*60, true, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
 	env.Grid = grid
 	env.PathCache = pathCache
 
@@ -1107,7 +1107,7 @@ func TestUrgency_DisabledOutsideFullPhase(t *testing.T) {
 	ap := result.Airport
 
 	rewCfg := config.DefaultRewardCfg()
-	env := NewEnv(ap, 1, 12345, 3600, false, true, rewCfg)
+	env := NewEnv(ap, 1, 12345, 3600, false, true, false, false, false, false, 1.0, rewCfg)
 
 	needsCfg := config.DefaultNeedsCfg()
 	a := &env.Agents[0]

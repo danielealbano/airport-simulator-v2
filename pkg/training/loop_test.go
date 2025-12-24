@@ -339,7 +339,7 @@ func TestFinalizeEpisode(t *testing.T) {
 	result := airport.GenerateWithGrid(apCfg)
 	ap := result.Airport
 
-	simEnv := env.NewEnv(ap, 3, 12345, 3600, false, true, rewCfg)
+	simEnv := env.NewEnv(ap, 3, 12345, 3600, false, true, false, false, false, false, 1.0, rewCfg)
 
 	t.Run("PhaseCheckin applies miss penalty to undone agents", func(t *testing.T) {
 		// Reset agents

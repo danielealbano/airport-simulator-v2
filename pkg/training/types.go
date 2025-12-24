@@ -73,6 +73,13 @@ type TrainerCfg struct {
 	// Checkpoints
 	SaveEvery int
 	OutDir    string
+
+	// Queue behavior
+	EnableQueues        bool    // When true, queues have capacity limits; when false, agents can always queue
+	EnableQueueWait     bool    // When true, agents wait in queues; when false, agents served immediately
+	AllowFullQueues     bool    // When true (and queues+waits enabled), agents can join full queues
+	DisableQueueAbandon bool    // When true, agents never abandon queues once joined
+	ServiceTimeMult     float64 // Multiplier for service times (1.0 = normal)
 }
 
 // EpisodeResult holds the outcome of a single episode.

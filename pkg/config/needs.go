@@ -15,14 +15,15 @@ type NeedsCfg struct {
 	SmokeRatePerSec  float32 // Base rate for heavy smoker, scaled by SmokerLevel
 
 	// Satisfaction amounts when action completes
-	EatGain    float32
-	DrinkGain  float32
-	PeeGain    float32
-	PooGain    float32
-	RestGain   float32
-	SocialGain float32
-	CalmGain   float32
-	SmokeGain  float32
+	EatGain       float32
+	DrinkGain     float32
+	PeeGain       float32
+	PooGain       float32
+	RestGain      float32
+	SocialGain    float32
+	CalmGain      float32
+	SmokeGain     float32
+	TalkPanicGain float32 // Proportional reduction: panic *= (1 - TalkPanicGain)
 
 	// Consumption side-effects: eating/drinking increases pee/poo needs
 	DrinkToPeeBump float32 // Added to Pee when drinking
@@ -54,14 +55,15 @@ func DefaultNeedsCfg() NeedsCfg {
 		SmokeRatePerSec:  1.0 / (60 * 60),   // ~1h to full for heavy smoker (scaled by SmokerLevel)
 
 		// Satisfaction gains
-		EatGain:    0.7,
-		DrinkGain:  0.7,
-		PeeGain:    0.9,
-		PooGain:    0.9,
-		RestGain:   0.6,
-		SocialGain: 0.5,
-		CalmGain:   0.6,
-		SmokeGain:  0.8,
+		EatGain:       0.7,
+		DrinkGain:     0.7,
+		PeeGain:       0.9,
+		PooGain:       0.9,
+		RestGain:      0.6,
+		SocialGain:    0.5,
+		CalmGain:      0.6,
+		SmokeGain:     0.8,
+		TalkPanicGain: 0.15, // TALK reduces panic proportionally: panic *= 0.85
 
 		// Consumption side-effects
 		DrinkToPeeBump: 0.25, // Drinking adds 25% to pee need
@@ -72,11 +74,11 @@ func DefaultNeedsCfg() NeedsCfg {
 		PanicReductionThreshold:  0.4,
 
 		// Urgency system: ~3 min warning time at base control level
-		UrgencyThreshold:      0.85,         // Start urgency when need >= 85%
-		UrgencyBaseRatePerSec: 1.0 / 180.0,  // ~3 min to incident at base rate
-		PeeIncidentPanic:      0.30,         // Panic increase on pee accident
-		PooIncidentPanic:      0.50,         // Panic increase on poo accident
-		TiredIncidentPanic:    0.10,         // Panic increase on collapse
+		UrgencyThreshold:      0.85,        // Start urgency when need >= 85%
+		UrgencyBaseRatePerSec: 1.0 / 180.0, // ~3 min to incident at base rate
+		PeeIncidentPanic:      0.30,        // Panic increase on pee accident
+		PooIncidentPanic:      0.50,        // Panic increase on poo accident
+		TiredIncidentPanic:    0.10,        // Panic increase on collapse
 	}
 }
 
@@ -133,6 +135,9 @@ func (c NeedsCfg) Validate() error {
 	if c.SmokeGain < 0 || c.SmokeGain > 1 {
 		return errors.New("SmokeGain must be in range [0, 1]")
 	}
+	if c.TalkPanicGain < 0 || c.TalkPanicGain > 1 {
+		return errors.New("TalkPanicGain must be in range [0, 1]")
+	}
 
 	// Consumption side-effect bumps validation
 	if c.DrinkToPeeBump < 0 || c.DrinkToPeeBump > 1 {
@@ -169,4 +174,3 @@ func (c NeedsCfg) Validate() error {
 
 	return nil
 }
-
