@@ -130,20 +130,32 @@ func (q *QNet) TrainBatch(batch []Transition, target *QNet, delta float32) float
 		return 0
 	}
 
-	inputs := make([][]float32, len(batch))
-	targets := make([][]float32, len(batch))
+	batchSize := len(batch)
+
+	// Collect all states upfront for batch processing
+	states := make([][]float32, batchSize)
+	nextStates := make([][]float32, batchSize)
+	for i, tr := range batch {
+		states[i] = tr.S
+		nextStates[i] = tr.S2
+	}
+
+	// 3 batch forwards total instead of O(batch) individual forwards
+	qNowBatch := q.ForwardBatch(states)
+	qNextOnlineBatch := q.ForwardBatch(nextStates)
+	qNextTargetBatch := target.ForwardBatch(nextStates)
+
+	inputs := make([][]float32, batchSize)
+	targets := make([][]float32, batchSize)
 
 	for i, tr := range batch {
 		inputs[i] = tr.S
-		// Clone qNow immediately to prevent buffer aliasing if Born reuses internal buffers
-		qNowRaw := q.Forward(tr.S)
-		qNow := make([]float32, len(qNowRaw))
-		copy(qNow, qNowRaw)
+		qNow := qNowBatch[i]
 
 		bellman := tr.R
 		if !tr.Done {
 			// Online network selects the best action
-			qNextOnline := q.Forward(tr.S2)
+			qNextOnline := qNextOnlineBatch[i]
 			bestAction := -1
 			bestQ := float32(-3.4e38)
 			for a := 0; a < agent.ActionCount; a++ {
@@ -157,7 +169,7 @@ func (q *QNet) TrainBatch(batch []Transition, target *QNet, delta float32) float
 			}
 			// Target network evaluates that action
 			if bestAction >= 0 {
-				qNextTarget := target.Forward(tr.S2)
+				qNextTarget := qNextTargetBatch[i]
 				bellman = tr.R + tr.Discount*qNextTarget[bestAction]
 			}
 		}
