@@ -124,19 +124,22 @@ func NewEnv(ap *airport.Airport, numAgents int, seed int64, departAfterSec float
 			InQueueNode:         -1,
 			IntendedDestination: -1, // No destination yet
 			IntendedAction:      agent.ActNone,
+			LastDestChangeSec:   -1, // Never changed
 			Score:               startingScore,
 			History: agent.ActionHistory{
-				LastDrinkSec:   -agent.TimeSinceWindowLong, // "never" = 30 min ago
-				LastPeeSec:     -agent.TimeSinceWindowLong,
-				LastFoodSec:    -agent.TimeSinceWindowLong,
-				LastPooSec:     -agent.TimeSinceWindowLong,
-				LastBenchSec:   -agent.TimeSinceWindowLong,
-				LastSocialSec:  -agent.TimeSinceWindowLong,
-				LastCalmSec:    -agent.TimeSinceWindowLong,
-				LastSmokeSec:   -agent.TimeSinceWindowLong,
-				LastAbandonSec: -agent.TimeSinceWindowDrink, // "never" = 10 min ago
-				Events:         nil,
-				AbandonEvents:  nil,
+				LastDrinkSec:      -agent.TimeSinceWindowLong, // "never" = 30 min ago
+				LastPeeSec:        -agent.TimeSinceWindowLong,
+				LastFoodSec:       -agent.TimeSinceWindowLong,
+				LastPooSec:        -agent.TimeSinceWindowLong,
+				LastBenchSec:      -agent.TimeSinceWindowLong,
+				LastSocialSec:     -agent.TimeSinceWindowLong,
+				LastCalmSec:       -agent.TimeSinceWindowLong,
+				LastSmokeSec:      -agent.TimeSinceWindowLong,
+				LastAbandonSec:    -agent.TimeSinceWindowDrink, // "never" = 10 min ago
+				LastDestChangeSec: -1,                          // Never changed
+				Events:            nil,
+				AbandonEvents:     nil,
+				DestChangeEvents:  nil,
 			},
 		}
 	}

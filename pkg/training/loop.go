@@ -465,8 +465,10 @@ func (t *Trainer) handleQueueDecision(
 	// Abandon queue (applies penalty to a.Score internally)
 	penalty := simEnv.AbandonQueue(a, t.RewardCfg)
 
-	a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ ABANDONED %s@%d after %.0fs in queue → switching to %s",
-		abandonedAction.String(), abandonedNode, waitedSec, agent.Action(newAct).String()))
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ ABANDONED %s@%d after %.0fs in queue → switching to %s | score=%.2f | H=%.0f%% T=%.0f%% P=%.0f%% Po=%.0f%% Ti=%.0f%% S=%.0f%% Pa=%.0f%%",
+		abandonedAction.String(), abandonedNode, waitedSec, agent.Action(newAct).String(), a.Score,
+		a.Needs.Hunger*100, a.Needs.Thirst*100, a.Needs.Pee*100,
+		a.Needs.Poo*100, a.Needs.Tired*100, a.Needs.Social*100, a.Needs.Panic*100))
 
 	if a.HasPending {
 		a.PendingR += penalty
@@ -480,8 +482,19 @@ func (t *Trainer) handleQueueDecision(
 		}
 	}
 
-	// Track repetition and apply penalty if threshold exceeded
-	t.applyRepetitionPenalty(a, agent.Action(newAct))
+	// Check if this is a continuation (same destination) vs a new decision
+	targetNode := simEnv.ChooseTargetForAction(a, agent.Action(newAct))
+	isContinuation := a.IntendedDestination == targetNode &&
+		targetNode != -1 &&
+		targetNode != a.PosNode
+
+	// Only apply repetition penalty for NEW decisions, not continuations
+	if !isContinuation {
+		t.applyRepetitionPenalty(a, agent.Action(newAct))
+	}
+
+	// Apply destination change penalty if agent was walking somewhere but changed mind
+	t.applyDestChangePenalty(a, simEnv.NowSec, isContinuation)
 
 	// Start new task
 	t.startNewTask(a, simEnv, ap, agent.Action(newAct), obs, legal)
@@ -512,11 +525,21 @@ func (t *Trainer) handleIdleDecision(
 	act := nn.EpsilonGreedy(qvals, legal, eps, t.Rng)
 	targetNode := simEnv.ChooseTargetForAction(a, agent.Action(act))
 
-	a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: %s → node %d (at node %d)",
-		agent.Action(act).String(), targetNode, a.PosNode))
+	// Continuation = same destination, still walking toward it (not a new decision)
+	isContinuation := a.IntendedDestination == targetNode &&
+		targetNode != -1 &&
+		targetNode != a.PosNode
 
-	// Track repetition and apply penalty if threshold exceeded
-	t.applyRepetitionPenalty(a, agent.Action(act))
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: %s → node %d (at node %d, continuation=%v)",
+		agent.Action(act).String(), targetNode, a.PosNode, isContinuation))
+
+	// Only apply repetition penalty for NEW decisions, not continuations
+	if !isContinuation {
+		t.applyRepetitionPenalty(a, agent.Action(act))
+	}
+
+	// Apply destination change penalty if agent was walking somewhere but changed mind
+	t.applyDestChangePenalty(a, simEnv.NowSec, isContinuation)
 
 	// Record transition for every decision point (including continuations)
 	// This ensures the model learns the value of each state-action pair
@@ -548,6 +571,12 @@ func (t *Trainer) startNewTask(
 ) {
 	targetNode := simEnv.ChooseTargetForAction(a, act)
 
+	// Log task start with current state
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("task START: %s → node %d | score=%.2f | H=%.0f%% T=%.0f%% P=%.0f%% Po=%.0f%% Ti=%.0f%% S=%.0f%% Pa=%.0f%%",
+		act.String(), targetNode, a.Score,
+		a.Needs.Hunger*100, a.Needs.Thirst*100, a.Needs.Pee*100,
+		a.Needs.Poo*100, a.Needs.Tired*100, a.Needs.Social*100, a.Needs.Panic*100))
+
 	// If walking is required, defer task start until arrival
 	if !act.IsGroundAction() && targetNode != a.PosNode {
 		simEnv.StartWalkingWithPending(a, targetNode, act)
@@ -562,7 +591,10 @@ func (t *Trainer) startNewTask(
 
 		// If task fails (e.g., queue full), fall back to waiting
 		if !simEnv.StartTask(a, act, targetNode) {
-			a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ %s@%d FAILED (queue full?) → fallback to WAIT", act.String(), targetNode))
+			a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ %s@%d FAILED (queue full?) → fallback to WAIT | score=%.2f | H=%.0f%% T=%.0f%% P=%.0f%% Po=%.0f%% Ti=%.0f%% S=%.0f%% Pa=%.0f%%",
+				act.String(), targetNode, a.Score,
+				a.Needs.Hunger*100, a.Needs.Thirst*100, a.Needs.Pee*100,
+				a.Needs.Poo*100, a.Needs.Tired*100, a.Needs.Social*100, a.Needs.Panic*100))
 			// Record incomplete event for queue full
 			a.IncompleteEvents = append(a.IncompleteEvents, agent.IncompleteEvent{
 				Action:     act,
@@ -638,6 +670,39 @@ func (t *Trainer) applyRepetitionPenalty(a *agent.Agent, act agent.Action) {
 	} else {
 		a.ConsecutiveSameAction = 1 // First occurrence of this action type
 		a.LastActionType = currentBase
+	}
+}
+
+// applyDestChangePenalty applies a soft penalty when agent changes destination mid-walk.
+// Only penalizes if agent was walking toward a destination and chose a different one.
+func (t *Trainer) applyDestChangePenalty(a *agent.Agent, nowSec float32, isContinuation bool) {
+	// Destination change: agent was walking somewhere but changed mind
+	isDestChange := !isContinuation &&
+		a.IntendedDestination != -1 &&
+		a.IntendedDestination != a.PosNode
+
+	if !isDestChange {
+		return
+	}
+
+	// Record the destination change
+	a.History.RecordDestChange(nowSec)
+	a.ConsecutiveDestChange++
+	a.LastDestChangeSec = nowSec
+
+	// Count recent changes in window
+	recentChanges := a.History.CountDestChanges(nowSec, t.RewardCfg.DestChangeWindowSec)
+
+	// Apply soft penalty only if above threshold
+	if recentChanges > t.RewardCfg.DestChangeThreshold {
+		excess := float32(recentChanges - t.RewardCfg.DestChangeThreshold)
+		penalty := t.RewardCfg.DestChangePenalty * powf(t.RewardCfg.DestChangeScaleFactor, excess-1)
+		a.Score += penalty
+		if a.HasPending {
+			a.PendingR += penalty
+		}
+		a.LogDebug(nowSec, fmt.Sprintf("⚠ DEST_CHANGE penalty: %.2f (changes=%d in %.0fs, excess=%d)",
+			penalty, recentChanges, t.RewardCfg.DestChangeWindowSec, int(excess)))
 	}
 }
 

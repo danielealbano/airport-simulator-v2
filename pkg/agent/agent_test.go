@@ -249,7 +249,7 @@ func TestLegalActions_TalkToPassenger(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 
-	a := &Agent{Zone: airport.ZoneLandside}
+	a := &Agent{Zone: airport.ZoneLandside, Stage: StageToCheckin}
 
 	// No nearby agents
 	checker := &LegalActionsChecker{
@@ -424,6 +424,31 @@ func TestLegalActions_WaitNotLegalOutside(t *testing.T) {
 	legal = LegalActions(a, checker)
 	if !legal[ActWait] {
 		t.Error("ActWait should be legal in ZoneAirside during PhaseFull")
+	}
+}
+
+func TestLegalActions_AtEntranceButNotEntered(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	ap := airport.Generate(cfg)
+
+	// Agent physically at entrance (landside zone) but hasn't entered yet
+	// This happens with waypoint-decisions mode where zone updates before action completes
+	a := &Agent{Zone: airport.ZoneLandside, Stage: StageToEntrance}
+	checker := &LegalActionsChecker{Airport: ap, Phase: PhaseFull}
+	legal := LegalActions(a, checker)
+
+	// Only ActEnterAirport should be legal - no POIs, no Wait
+	if !legal[ActEnterAirport] {
+		t.Error("ActEnterAirport should be legal at entrance")
+	}
+	if legal[ActWait] {
+		t.Error("ActWait should NOT be legal when stage is still ToEntrance")
+	}
+	if legal[ActFood_0] {
+		t.Error("POI actions should NOT be legal when stage is still ToEntrance")
+	}
+	if legal[ActCheckin] {
+		t.Error("ActCheckin should NOT be legal when stage is still ToEntrance")
 	}
 }
 
@@ -706,5 +731,94 @@ func TestTimelineEntry_IsIncident(t *testing.T) {
 
 	if normalEntry.IsIncident {
 		t.Error("IsIncident should be false for normal actions")
+	}
+}
+
+func TestActionHistory_RecordDestChange(t *testing.T) {
+	h := &ActionHistory{LastDestChangeSec: -1}
+
+	h.RecordDestChange(100)
+	if h.LastDestChangeSec != 100 {
+		t.Errorf("LastDestChangeSec should be 100, got %v", h.LastDestChangeSec)
+	}
+	if len(h.DestChangeEvents) != 1 {
+		t.Errorf("should have 1 event, got %d", len(h.DestChangeEvents))
+	}
+
+	h.RecordDestChange(150)
+	if h.LastDestChangeSec != 150 {
+		t.Errorf("LastDestChangeSec should be 150, got %v", h.LastDestChangeSec)
+	}
+	if len(h.DestChangeEvents) != 2 {
+		t.Errorf("should have 2 events, got %d", len(h.DestChangeEvents))
+	}
+}
+
+func TestActionHistory_CountDestChanges(t *testing.T) {
+	h := &ActionHistory{}
+
+	// Record changes at t=100, 150, 200, 250
+	h.RecordDestChange(100)
+	h.RecordDestChange(150)
+	h.RecordDestChange(200)
+	h.RecordDestChange(250)
+
+	// Count all within 180s window at t=250 (all 4 events are within 180s)
+	count := h.CountDestChanges(250, 180)
+	if count != 4 {
+		t.Errorf("should count 4 changes in 180s window, got %d", count)
+	}
+
+	// Count within 100s window at t=250: 250-t <= 100 => t >= 150, so: 150, 200, 250 = 3 events
+	count = h.CountDestChanges(250, 100)
+	if count != 3 {
+		t.Errorf("should count 3 changes in 100s window (150, 200, 250), got %d", count)
+	}
+
+	// Count within 50s window at t=250: 250-t <= 50 => t >= 200, so: 200, 250 = 2 events
+	count = h.CountDestChanges(250, 50)
+	if count != 2 {
+		t.Errorf("should count 2 changes in 50s window (200, 250), got %d", count)
+	}
+
+	// Count within 10s window at t=250: only 250 is within
+	count = h.CountDestChanges(250, 10)
+	if count != 1 {
+		t.Errorf("should count 1 change in 10s window (250 only), got %d", count)
+	}
+}
+
+func TestActionHistory_PruneOldDestChanges(t *testing.T) {
+	h := &ActionHistory{}
+
+	// Record changes at various times
+	h.DestChangeEvents = []float32{10, 50, 100, 200, 300}
+
+	// Prune events older than 150
+	h.pruneOldDestChanges(150)
+
+	if len(h.DestChangeEvents) != 2 {
+		t.Errorf("should have 2 events after pruning (200, 300), got %d", len(h.DestChangeEvents))
+	}
+	if h.DestChangeEvents[0] != 200 || h.DestChangeEvents[1] != 300 {
+		t.Errorf("wrong events remaining: %v", h.DestChangeEvents)
+	}
+}
+
+func TestActionHistory_RecordDestChangePrunesOld(t *testing.T) {
+	h := &ActionHistory{}
+
+	// Record at t=0
+	h.RecordDestChange(0)
+
+	// Record at t=400 (more than 300s/5min later)
+	h.RecordDestChange(400)
+
+	// First event should be pruned (cutoff = 400 - 300 = 100)
+	if len(h.DestChangeEvents) != 1 {
+		t.Errorf("old event should be pruned, got %d events", len(h.DestChangeEvents))
+	}
+	if h.DestChangeEvents[0] != 400 {
+		t.Errorf("only t=400 event should remain, got %v", h.DestChangeEvents)
 	}
 }

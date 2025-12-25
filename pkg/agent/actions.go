@@ -417,10 +417,11 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Wait is only legal in Full phase AND not outside the airport
+	// Wait is only legal in Full phase AND not outside the airport AND after entering
 	// In Checkin/Security/Gate phases, agent must make progress (no idle waiting)
 	// Outside the airport, agent must enter (no waiting at drop-off)
-	if checker.Phase == PhaseFull && agent.Zone != airport.ZoneOutside {
+	// At entrance but not entered yet, agent must complete entering first
+	if checker.Phase == PhaseFull && agent.Zone != airport.ZoneOutside && agent.Stage != StageToEntrance {
 		legal[ActWait] = true
 	}
 
@@ -429,9 +430,10 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 	// PhaseSecurity: adds ActSecurityEntry
 	// PhaseGate/PhaseFull: adds ActBoard
 
-	// ActEnterAirport: always allowed in all phases (if zone/stage match)
-	legal[ActEnterAirport] = agent.Zone == airport.ZoneOutside &&
-		agent.Stage == StageToEntrance
+	// ActEnterAirport: always allowed in all phases if stage matches
+	// Zone can be Outside (approaching) or Landside (at entrance in waypoint-decisions mode)
+	legal[ActEnterAirport] = agent.Stage == StageToEntrance &&
+		(agent.Zone == airport.ZoneOutside || agent.Zone == airport.ZoneLandside)
 
 	// ActCheckin: allowed in all phases (if zone/stage match)
 	legal[ActCheckin] = agent.Zone == airport.ZoneLandside &&
@@ -458,6 +460,12 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 
 	// No POIs in outside zone
 	if agent.Zone == airport.ZoneOutside {
+		return legal
+	}
+
+	// Agent at entrance but hasn't entered yet - must enter first
+	// (handles waypoint-decisions mode where zone updates before action completes)
+	if agent.Stage == StageToEntrance {
 		return legal
 	}
 

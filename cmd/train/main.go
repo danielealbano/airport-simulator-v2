@@ -2,6 +2,7 @@
 package main
 
 import (
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -99,10 +100,10 @@ func main() {
 		minWaypointsAirside  = flag.Int("min-waypoints-airside", 100, "minimum waypoints in airside zone (knn mode)")
 
 		// Thermal config
-		baseTemp        = flag.Float64("base-temp", 15.0, "base temperature (outside, no heating)")
-		targetTemp      = flag.Float64("target-temp", 21.0, "target comfortable temperature")
+		baseTemp       = flag.Float64("base-temp", 15.0, "base temperature (outside, no heating)")
+		targetTemp     = flag.Float64("target-temp", 21.0, "target comfortable temperature")
 		sqMetersPerRad = flag.Float64("sq-meters-per-radiator", 16.0, "square meters per radiator (e.g., 16 = 1 radiator per 4x4m area)")
-		minRadiatorPow  = flag.Float64("min-radiator-power", 10.0, "minimum radiator power (degrees at center)")
+		minRadiatorPow = flag.Float64("min-radiator-power", 10.0, "minimum radiator power (degrees at center)")
 
 		// Visualization server
 		vizPort    = flag.Int("viz-port", 8080, "visualization server port")
@@ -123,8 +124,17 @@ func main() {
 		allowFullQueues     = flag.Bool("allow-full-queues", false, "allow agents to join queues even when full (requires --enable-queues and --enable-queue-wait)")
 		disableQueueAbandon = flag.Bool("disable-queue-abandon", false, "prevent agents from abandoning queues")
 		serviceTimeMult     = flag.Float64("service-time-mult", 1.0, "multiplier for service times (1.0 = normal)")
+
+		// Destination change penalty
+		destChangePenalty   = flag.Bool("dest-change-penalty", false, "enable penalty for flip-flopping destinations (default: off)")
+		destChangeThreshold = flag.Int("dest-change-threshold", 3, "destination changes allowed before penalty applies")
 	)
 	flag.Parse()
+
+	if err := validateEvalFlags(*evalOnly, *resume, *loadPath); err != nil {
+		fmt.Fprintln(os.Stderr, "ERROR:", err)
+		os.Exit(2)
+	}
 
 	phase := agent.ParsePhase(*phaseStr)
 
@@ -157,30 +167,38 @@ func main() {
 	rewCfg.StartingScoreBase = float32(*startScoreBase)
 	rewCfg.StartingScoreExponent = float32(*startScoreExp)
 
+	// Destination change penalty (disabled unless --dest-change-penalty flag is passed)
+	if *destChangePenalty {
+		rewCfg.DestChangeThreshold = *destChangeThreshold // Use flag value (default 3)
+	} else {
+		rewCfg.DestChangePenalty = 0
+		rewCfg.DestChangeThreshold = 0
+	}
+
 	trainerCfg := training.TrainerCfg{
-		Episodes:         *episodes,
-		MaxSimSec:        *maxSimSec,
-		DtSec:            *dtSec,
-		NumAgents:        *numAgents,
-		DepartAfterSec:    *departAfter,
-		WalkPath:          *walkPath,
-		WaypointDecisions: *waypointDecisions,
-		Warmup:            *warmup,
-		BatchSize:        *batchSize,
-		TrainEvery:       *trainEvery,
-		TargetEvery:      *targetEvery,
-		Gamma:            *gamma,
-		EpsStart:         *epsStart,
-		EpsEnd:           *epsEnd,
-		EpsDecayEpisodes: *epsDecayEpisodes,
-		EpsOffset:        *epsOffset,
-		LearningRate:     *lr,
-		HuberDelta:       float32(*huberDelta),
-		UseGPU:           *useGPU,
-		EvalOnly:         *evalOnly,
-		EvalEvery:        *evalEvery,
-		EvalEpisodes:     *evalEpisodes,
-		EvalMinEps:       *evalMinEps,
+		Episodes:            *episodes,
+		MaxSimSec:           *maxSimSec,
+		DtSec:               *dtSec,
+		NumAgents:           *numAgents,
+		DepartAfterSec:      *departAfter,
+		WalkPath:            *walkPath,
+		WaypointDecisions:   *waypointDecisions,
+		Warmup:              *warmup,
+		BatchSize:           *batchSize,
+		TrainEvery:          *trainEvery,
+		TargetEvery:         *targetEvery,
+		Gamma:               *gamma,
+		EpsStart:            *epsStart,
+		EpsEnd:              *epsEnd,
+		EpsDecayEpisodes:    *epsDecayEpisodes,
+		EpsOffset:           *epsOffset,
+		LearningRate:        *lr,
+		HuberDelta:          float32(*huberDelta),
+		UseGPU:              *useGPU,
+		EvalOnly:            *evalOnly,
+		EvalEvery:           *evalEvery,
+		EvalEpisodes:        *evalEpisodes,
+		EvalMinEps:          *evalMinEps,
 		SaveEvery:           *saveEvery,
 		OutDir:              *outDir,
 		EnableQueues:        *enableQueues,
@@ -261,6 +279,18 @@ func main() {
 	}
 
 	fmt.Println("done.")
+}
+
+var errEvalRequiresModel = errors.New("--eval requires --load <checkpoint> or --resume (to auto-load latest from --out)")
+
+func validateEvalFlags(evalOnly bool, resume bool, loadPath string) error {
+	if !evalOnly {
+		return nil
+	}
+	if resume || loadPath != "" {
+		return nil
+	}
+	return errEvalRequiresModel
 }
 
 // loadModel loads an existing model or creates a new one.

@@ -262,7 +262,10 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 			if e.WaypointDecisions {
 				// STOP at waypoint - let agent reconsider at next decision point
 				a.Walking = agent.WalkState{}
-				a.LogDebug(e.NowSec, fmt.Sprintf("waypoint reached: node %d (decision point)", nextNode))
+				a.LogDebug(e.NowSec, fmt.Sprintf("waypoint reached: node %d (decision point) | score=%.2f | H=%.0f%% T=%.0f%% P=%.0f%% Po=%.0f%% Ti=%.0f%% S=%.0f%% Pa=%.0f%%",
+					nextNode, a.Score,
+					a.Needs.Hunger*100, a.Needs.Thirst*100, a.Needs.Pee*100,
+					a.Needs.Poo*100, a.Needs.Tired*100, a.Needs.Social*100, a.Needs.Panic*100))
 			} else {
 				// Continue walking to next segment without stopping
 				nextNextNode := a.Walking.Path[a.Walking.PathIdx+1]
@@ -299,6 +302,9 @@ func (e *Env) updateWalking(a *agent.Agent, dt float32) {
 // finishWalking clears walking state and triggers pending task if arrived successfully.
 // Called when agent reaches final destination OR when walk is aborted.
 func (e *Env) finishWalking(a *agent.Agent, triggerPending bool) {
+	// Reset destination change counter - agent reached waypoint (or was blocked)
+	a.ConsecutiveDestChange = 0
+
 	pendingAction := a.Walking.PendingAction
 	pendingTarget := a.Walking.PendingTarget
 

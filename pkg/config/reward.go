@@ -64,6 +64,12 @@ type RewardCfg struct {
 	// Repetition penalty (discourages spamming same action type)
 	RepetitionPenalty   float32 // Penalty for repeating same action type excessively
 	RepetitionThreshold int     // Number of repetitions before penalty applies (default: 5)
+
+	// Destination change penalty (discourages flip-flopping while walking)
+	DestChangePenalty     float32 // Base penalty for changing destination mid-walk
+	DestChangeThreshold   int     // Number of changes allowed before penalty (default 3)
+	DestChangeWindowSec   float32 // Time window for counting recent changes
+	DestChangeScaleFactor float32 // Multiplier for consecutive changes (>= 1.0)
 }
 
 // DefaultRewardCfg returns sensible default reward configuration.
@@ -117,6 +123,11 @@ func DefaultRewardCfg() RewardCfg {
 
 		RepetitionPenalty:   -1.0, // Penalty for repeating same action type excessively
 		RepetitionThreshold: 5,    // 5 repetitions before penalty applies
+
+		DestChangePenalty:     -0.5,  // Soft penalty per change above threshold
+		DestChangeThreshold:   3,     // Allow 3 changes before penalty
+		DestChangeWindowSec:   180.0, // 3 minute window
+		DestChangeScaleFactor: 1.2,   // Gentle escalation
 	}
 }
 
@@ -219,6 +230,20 @@ func (c RewardCfg) Validate() error {
 	}
 	if c.TalkWastefulThreshold < 0 || c.TalkWastefulThreshold > 1 {
 		return errors.New("TalkWastefulThreshold must be in [0, 1]")
+	}
+
+	// Destination change penalty validation
+	if c.DestChangePenalty > 0 {
+		return errors.New("DestChangePenalty must be non-positive")
+	}
+	if c.DestChangeThreshold < 0 {
+		return errors.New("DestChangeThreshold must be non-negative")
+	}
+	if c.DestChangeWindowSec <= 0 {
+		return errors.New("DestChangeWindowSec must be positive")
+	}
+	if c.DestChangeScaleFactor < 1 {
+		return errors.New("DestChangeScaleFactor must be >= 1")
 	}
 
 	return nil

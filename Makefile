@@ -1,4 +1,4 @@
-.PHONY: all build build-backend build-frontend test clean train web-dev web-build docker-build docker-run docker-run-args
+.PHONY: all build build-backend build-frontend test clean train web-dev web-build docker-build docker-run docker-run-args try-curriculum
 
 # Default target
 all: build
@@ -43,16 +43,15 @@ train: build-backend
 
 train-viz: build
 	./dist/train \
-		--waypoint-mode knn \
+		--waypoint-mode grid \
 		--enable-queues \
 		--enable-queue-wait \
-		--allow-full-queues \
-		--disable-queue-abandon \
-		--service-time-mult 0.2 \
+		--waypoint-decisions \
+		--service-time-mult 0.4 \
 		--episodes=300 \
 		--agents=64 \
-		--replay=50000 \
-		--warmup=5000 \
+		--replay=300000 \
+		--warmup=30000 \
 		--eps-start=0.7 --eps-end=0.1 --eps-decay-episodes=250 \
 		--target-every=50 \
 		--train-every=10 \
@@ -67,6 +66,9 @@ train-viz: build
 		--food1=16 --drink1=16 --wc1=16 --bench1=16 --social1=16 --calm1=16 \
 		--out=./runs/viz \
 		--viz --viz-port=8080 
+
+		# --allow-full-queues \
+		# --disable-queue-abandon \
 
 		# --waypoint-mode knn \
 		# --episodes=300 \
@@ -90,81 +92,102 @@ train-viz: build
 train-curriculum-viz: build
 	OUT=./runs/curriculum_v1 && \
 	echo "=== Curriculum (viz) out=$$OUT ===" && \
-	echo "Clearing previous model data..." && \
-	mkdir -p $$OUT && (rm $$OUT/*.json 2>/dev/null || true) && \
-	echo "Phase 1/4: checkin" && \
-	./dist/train \
-		--waypoint-mode knn \
-		--phase=checkin \
-		--episodes=50 \
-		--agents=64 \
-		--max-sim-sec=900 \
-		--depart-after-sec=900 \
-		--replay=50000 \
-		--warmup=10000 \
-		--checkins=12 --securities=16 \
-		--eps-start=0.20 --eps-end=0.10 --eps-decay-episodes=50 \
-		--target-every=500 \
-		--train-every=10 \
-		--lr=0.0005 \
-		--batch=64 \
-		--save-every=10 \
-		--food0=6 --drink0=6 --food1=8 --drink1=8 \
-		--out=$$OUT --viz --viz-port=8080 --walk-path && \
-	echo "Phase 2/4: security" && \
-	./dist/train \
-		--waypoint-mode knn \
-		--resume \
-		--phase=security \
-		--episodes=50 \
-		--agents=64 \
-		--max-sim-sec=1500 \
-		--depart-after-sec=1500 \
-		--replay=50000 \
-		--warmup=10000 \
-		--checkins=16 --securities=16 \
-		--eps-start=0.20 --eps-end=0.08 --eps-decay-episodes=50 --eps-offset=0 \
-		--target-every=500 \
-		--train-every=10 \
-		--lr=0.0005 \
-		--batch=64 \
-		--save-every=10 \
-		--food0=6 --drink0=6 --food1=8 --drink1=8 \
-		--out=$$OUT --viz --viz-port=8080 --walk-path && \
-	# echo "Phase 3/4: gate" && \
+	# echo "Clearing previous model data..." && \
+	# mkdir -p $$OUT && (rm $$OUT/*.json 2>/dev/null || true) && \
+	# echo "Phase 1/4: checkin" && \
 	# ./dist/train \
-	# 	--waypoint-mode knn \
-	# 	--resume \
-	# 	--phase=gate \
-	# 	--episodes=100 \
+	# 	--waypoint-mode grid \
+	# 	--waypoint-decisions \
+	# 	--phase=checkin \
+	# 	--episodes=30 \
 	# 	--agents=64 \
-	# 	--max-sim-sec=2400 \
-	# 	--depart-after-sec=2400 \
-	# 	--replay=100000 \
-	# 	--warmup=20000 \
-	# 	--checkins=12 --securities=12 \
-	# 	--eps-start=0.40 --eps-end=0.06 --eps-decay-episodes=90 --eps-offset=0 \
+	# 	--max-sim-sec=900 \
+	# 	--depart-after-sec=900 \
+	# 	--replay=50000 \
+	# 	--warmup=10000 \
+	# 	--eps-start=0.20 --eps-end=0.10 --eps-decay-episodes=30 \
 	# 	--target-every=500 \
 	# 	--train-every=10 \
 	# 	--lr=0.0005 \
 	# 	--batch=64 \
 	# 	--save-every=10 \
-	# 	--food0=6 --drink0=6 --food1=8 --drink1=8 \
+	# 	--zoutw=5 --zouth=50 --z0w=50 --z1w=50 --height=50 \
+	# 	--min-poi-dist=1 \
+	# 	--checkins=16 --securities=16 \
+	# 	--food0=16 --drink0=16 --wc0=16 --bench0=16 --social0=16 --calm0=16 \
+	# 	--food1=16 --drink1=16 --wc1=16 --bench1=16 --social1=16 --calm1=16 \
+	# 	--out=$$OUT --viz --viz-port=8080 --walk-path && \
+	# echo "Phase 2/4: security" && \
+	# ./dist/train \
+	# 	--resume \
+	# 	--waypoint-mode grid \
+	# 	--waypoint-decisions \
+	# 	--phase=security \
+	# 	--episodes=30 \
+	# 	--agents=64 \
+	# 	--max-sim-sec=1500 \
+	# 	--depart-after-sec=1500 \
+	# 	--replay=50000 \
+	# 	--warmup=10000 \
+	# 	--eps-start=0.20 --eps-end=0.08 --eps-decay-episodes=30 --eps-offset=0 \
+	# 	--target-every=500 \
+	# 	--train-every=10 \
+	# 	--lr=0.0005 \
+	# 	--batch=64 \
+	# 	--save-every=10 \
+	# 	--zoutw=5 --zouth=50 --z0w=50 --z1w=50 --height=50 \
+	# 	--min-poi-dist=1 \
+	# 	--checkins=16 --securities=16 \
+	# 	--food0=16 --drink0=16 --wc0=16 --bench0=16 --social0=16 --calm0=16 \
+	# 	--food1=16 --drink1=16 --wc1=16 --bench1=16 --social1=16 --calm1=16 \
+	# 	--out=$$OUT --viz --viz-port=8080 --walk-path && \
+	# echo "Phase 3/4: gate" && \
+	# ./dist/train \
+	# 	--resume \
+	# 	--waypoint-mode grid \
+	# 	--waypoint-decisions \
+	# 	--phase=gate \
+	# 	--episodes=30 \
+	# 	--agents=64 \
+	# 	--max-sim-sec=2400 \
+	# 	--depart-after-sec=2400 \
+	# 	--replay=100000 \
+	# 	--warmup=20000 \
+	# 	--eps-start=0.40 --eps-end=0.06 --eps-decay-episodes=30 --eps-offset=0 \
+	# 	--target-every=500 \
+	# 	--train-every=10 \
+	# 	--lr=0.0005 \
+	# 	--batch=64 \
+	# 	--save-every=10 \
+	# 	--zoutw=5 --zouth=50 --z0w=50 --z1w=50 --height=50 \
+	# 	--min-poi-dist=1 \
+	# 	--checkins=16 --securities=16 \
+	# 	--food0=16 --drink0=16 --wc0=16 --bench0=16 --social0=16 --calm0=16 \
+	# 	--food1=16 --drink1=16 --wc1=16 --bench1=16 --social1=16 --calm1=16 \
 	# 	--out=$$OUT --viz --viz-port=8080 --walk-path && \
 	echo "Phase 4/4: full" && \
-	./dist/train --resume --phase=full --episodes=300 --agents=64 \
+	./dist/train \
+		--waypoint-mode grid \
+		--waypoint-decisions \
+		--resume \
+		--phase=full \
+		--episodes=300 \
+		--agents=64 \
 		--max-sim-sec=3600 \
 		--depart-after-sec=3600 \
 		--replay=500000 \
 		--warmup=50000 \
-		--checkins=8 --securities=8 \
 		--eps-start=0.35 --eps-end=0.05 --eps-decay-episodes=290 --eps-offset=0 \
 		--target-every=500 \
 		--train-every=10 \
+		--save-every=10 \
 		--lr=0.0005 \
 		--batch=64 \
-		--save-every=25 \
-		--food0=6 --drink0=6 --food1=8 --drink1=8 \
+		--zoutw=5 --zouth=50 --z0w=50 --z1w=50 --height=50 \
+		--min-poi-dist=1 \
+		--checkins=16 --securities=16 \
+		--food0=16 --drink0=16 --wc0=16 --bench0=16 --social0=16 --calm0=16 \
+		--food1=16 --drink1=16 --wc1=16 --bench1=16 --social1=16 --calm1=16 \
 		--out=$$OUT --viz --viz-port=8080 --walk-path
 
 # ./dist/train --episodes=500 --agents=64 \
@@ -187,6 +210,23 @@ train-curriculum-viz: build
 # 		--max-sim-sec=7200 \
 # 		--depart-after-sec=7200 \
 # 		--out=./runs/viz --viz --viz-port=8080 --walk-path
+
+# Try the latest trained model from curriculum_v1 (eval mode, no training)
+try-curriculum: build
+	./dist/train \
+		--eval --resume --out=./runs/curriculum_v1 \
+		--waypoint-mode grid \
+		--waypoint-decisions \
+		--episodes=1 \
+		--agents=64 \
+		--max-sim-sec=3600 \
+		--depart-after-sec=3600 \
+		--zoutw=5 --zouth=50 --z0w=50 --z1w=50 --height=50 \
+		--min-poi-dist=1 \
+		--checkins=16 --securities=16 \
+		--food0=16 --drink0=16 --wc0=16 --bench0=16 --social0=16 --calm0=16 \
+		--food1=16 --drink1=16 --wc1=16 --bench1=16 --social1=16 --calm1=16 \
+		--viz --viz-port=8080 --walk-path
 
 # Quick training with visualization
 train-quick-viz: build
@@ -265,6 +305,7 @@ help:
 	@echo "  train-quick     - Run quick training (5 episodes)"
 	@echo "  train-viz       - Run training with visualization server"
 	@echo "  train-quick-viz - Run quick training with visualization"
+	@echo "  try-curriculum  - Try latest curriculum_v1 model (eval mode)"
 	@echo "  resume          - Resume training from last checkpoint"
 	@echo "  resume-viz      - Resume training with visualization"
 	@echo "  web-dev         - Start frontend dev server"

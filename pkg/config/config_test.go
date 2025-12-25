@@ -221,6 +221,19 @@ func TestRewardCfgValidate(t *testing.T) {
 		{"zero repetition threshold", func(c *RewardCfg) { c.RepetitionThreshold = 0 }, true},
 		{"negative repetition threshold", func(c *RewardCfg) { c.RepetitionThreshold = -1 }, true},
 		{"positive repetition threshold is ok", func(c *RewardCfg) { c.RepetitionThreshold = 5 }, false},
+		// Destination change penalty validation
+		{"positive dest change penalty", func(c *RewardCfg) { c.DestChangePenalty = 1 }, true},
+		{"zero dest change penalty is ok", func(c *RewardCfg) { c.DestChangePenalty = 0 }, false},
+		{"negative dest change penalty is ok", func(c *RewardCfg) { c.DestChangePenalty = -0.5 }, false},
+		{"negative dest change threshold", func(c *RewardCfg) { c.DestChangeThreshold = -1 }, true},
+		{"zero dest change threshold is ok", func(c *RewardCfg) { c.DestChangeThreshold = 0 }, false},
+		{"positive dest change threshold is ok", func(c *RewardCfg) { c.DestChangeThreshold = 3 }, false},
+		{"zero dest change window", func(c *RewardCfg) { c.DestChangeWindowSec = 0 }, true},
+		{"negative dest change window", func(c *RewardCfg) { c.DestChangeWindowSec = -1 }, true},
+		{"positive dest change window is ok", func(c *RewardCfg) { c.DestChangeWindowSec = 180 }, false},
+		{"dest change scale < 1", func(c *RewardCfg) { c.DestChangeScaleFactor = 0.5 }, true},
+		{"dest change scale = 1 is ok", func(c *RewardCfg) { c.DestChangeScaleFactor = 1 }, false},
+		{"dest change scale > 1 is ok", func(c *RewardCfg) { c.DestChangeScaleFactor = 1.5 }, false},
 	}
 
 	for _, tt := range tests {

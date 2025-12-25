@@ -309,6 +309,10 @@ type Agent struct {
 	IntendedDistance    float32 // Normalized distance to target when decision was made
 	IntendedQueueLen    float32 // Normalized queue length seen when decision was made
 
+	// Destination change tracking - penalizes flip-flopping while walking
+	LastDestChangeSec     float32 // When destination was last changed (-1 if never)
+	ConsecutiveDestChange int     // Count of destination changes without arriving
+
 	// Action history for temporal awareness
 	History ActionHistory
 
@@ -385,6 +389,10 @@ type ActionHistory struct {
 	// Queue abandonment tracking
 	LastAbandonSec float32
 	AbandonEvents  []float32 // timestamps of abandons
+
+	// Destination change tracking
+	LastDestChangeSec float32
+	DestChangeEvents  []float32 // timestamps of destination changes
 
 	// Event log for counting recent actions
 	Events []ActionEvent
@@ -485,6 +493,36 @@ func (h *ActionHistory) pruneOldAbandons(cutoff float32) {
 func (h *ActionHistory) CountAbandons(nowSec, windowSec float32) int {
 	count := 0
 	for _, t := range h.AbandonEvents {
+		if nowSec-t <= windowSec {
+			count++
+		}
+	}
+	return count
+}
+
+// RecordDestChange records a destination change in the history.
+func (h *ActionHistory) RecordDestChange(nowSec float32) {
+	h.LastDestChangeSec = nowSec
+	h.DestChangeEvents = append(h.DestChangeEvents, nowSec)
+	// Prune old events (older than 5 min window)
+	h.pruneOldDestChanges(nowSec - 300.0)
+}
+
+// pruneOldDestChanges removes destination change events older than cutoff.
+func (h *ActionHistory) pruneOldDestChanges(cutoff float32) {
+	kept := h.DestChangeEvents[:0]
+	for _, t := range h.DestChangeEvents {
+		if t >= cutoff {
+			kept = append(kept, t)
+		}
+	}
+	h.DestChangeEvents = kept
+}
+
+// CountDestChanges counts destination changes within windowSec seconds.
+func (h *ActionHistory) CountDestChanges(nowSec, windowSec float32) int {
+	count := 0
+	for _, t := range h.DestChangeEvents {
 		if nowSec-t <= windowSec {
 			count++
 		}

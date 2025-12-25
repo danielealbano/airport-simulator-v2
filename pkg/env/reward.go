@@ -96,7 +96,7 @@ func FinalStatePenalty(a *agent.Agent, cfg config.RewardCfg) float32 {
 }
 
 // SatisfactionBonus calculates reward/penalty for satisfying a need.
-// - Below 20%: penalty (wasteful action)
+// - Below 20%: sliding penalty (-8 at 0%, -2 at ~20%)
 // - 20%-40%: no bonus/penalty (neutral)
 // - Above 40%: scaled bonus (quadratic, higher need = bigger reward)
 func SatisfactionBonus(act agent.Action, needBefore float32, cfg config.RewardCfg) float32 {
@@ -109,9 +109,10 @@ func SatisfactionBonus(act agent.Action, needBefore float32, cfg config.RewardCf
 		rewardThreshold   = 0.40
 	)
 
-	// Penalty for satisfying when need is very low (wasteful)
+	// Sliding penalty for satisfying when need is very low (wasteful)
+	// -8 at 0%, -2 at ~20%: penalty = -8 + (needBefore / 0.20) * 6
 	if needBefore < wastefulThreshold {
-		return cfg.SatisfactionWastefulPenalty
+		return -8.0 + (needBefore/wastefulThreshold)*6.0
 	}
 
 	// No reward in the neutral zone
@@ -132,11 +133,11 @@ func SideEffectPenalty(act agent.Action, needs agent.Needs) float32 {
 	switch act.BaseAction() {
 	case agent.ActDrink_0:
 		if needs.Pee > threshold {
-			return -3.0
+			return -8.0 * needs.Pee // -3.2 to -8.0
 		}
 	case agent.ActFood_0:
 		if needs.Poo > threshold {
-			return -3.0
+			return -5.0 * needs.Poo // -2.0 to -5.0
 		}
 	}
 	return 0
