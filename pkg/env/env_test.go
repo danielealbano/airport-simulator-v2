@@ -326,6 +326,84 @@ func TestChooseTargetForAction_IndexedActions(t *testing.T) {
 	}
 }
 
+func TestGetTopCandidates_IntendedDestinationStability(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.FoodZone0 = 3 // Ensure we have at least 3 food nodes in landside
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
+
+	a := &env.Agents[0]
+	a.Zone = airport.ZoneLandside
+	waypoints := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeWaypoint)
+	if len(waypoints) > 0 {
+		a.PosNode = waypoints[0]
+	}
+
+	// Get initial candidates (no intended destination)
+	initialCandidates := env.GetTopCandidates(a, airport.NodeFood, 3)
+	if len(initialCandidates) < 3 {
+		t.Skip("not enough food candidates for test")
+	}
+
+	// Set IntendedDestination to the 3rd candidate (farthest)
+	a.IntendedDestination = initialCandidates[2]
+
+	// Get candidates again - now ONLY the IntendedDestination should be returned
+	// This makes index 1/2 illegal, forcing the agent to commit
+	newCandidates := env.GetTopCandidates(a, airport.NodeFood, 3)
+	if len(newCandidates) != 1 {
+		t.Fatalf("should have exactly 1 candidate when IntendedDestination is set, got %d", len(newCandidates))
+	}
+
+	// Index 0 should be the IntendedDestination
+	if newCandidates[0] != a.IntendedDestination {
+		t.Errorf("index 0 should be IntendedDestination (%d), got %d",
+			a.IntendedDestination, newCandidates[0])
+	}
+
+	// CandidateCount should also return 1
+	count := env.CandidateCount(a, airport.NodeFood)
+	if count != 1 {
+		t.Errorf("CandidateCount should return 1 when IntendedDestination is set, got %d", count)
+	}
+}
+
+func TestGetTopCandidates_IntendedDestinationWrongType(t *testing.T) {
+	cfg := airport.DefaultGenerateCfg()
+	cfg.FoodZone0 = 3
+	cfg.DrinkZone0 = 3
+	ap := airport.Generate(cfg)
+	env := NewEnv(ap, 1, 42, 60*60, false, true, false, false, false, false, 1.0, config.DefaultRewardCfg())
+
+	a := &env.Agents[0]
+	a.Zone = airport.ZoneLandside
+	waypoints := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeWaypoint)
+	if len(waypoints) > 0 {
+		a.PosNode = waypoints[0]
+	}
+
+	// Set IntendedDestination to a drink node
+	drinkNodes := ap.GetNodesByTypeZone(airport.ZoneLandside, airport.NodeDrink)
+	if len(drinkNodes) == 0 {
+		t.Skip("no drink nodes for test")
+	}
+	a.IntendedDestination = drinkNodes[0]
+
+	// Get food candidates - drink destination should NOT affect food ordering
+	foodCandidates := env.GetTopCandidates(a, airport.NodeFood, 3)
+	if len(foodCandidates) < 1 {
+		t.Skip("no food candidates for test")
+	}
+
+	// Index 0 should be closest food, not the drink destination
+	if foodCandidates[0] == a.IntendedDestination {
+		t.Error("food candidates should not include drink IntendedDestination at index 0")
+	}
+	if ap.Nodes[foodCandidates[0]].Type != airport.NodeFood {
+		t.Error("index 0 should be a food node")
+	}
+}
+
 func TestHasNearbyAgents(t *testing.T) {
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)

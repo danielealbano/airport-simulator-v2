@@ -56,7 +56,7 @@ func main() {
 		evalOnly     = flag.Bool("eval", false, "run in eval-only mode (no training, no replay)")
 		evalEvery    = flag.Int("eval-every", 0, "run eval every N episodes (0=disabled)")
 		evalEpisodes = flag.Int("eval-episodes", 1, "number of eval episodes per cycle")
-		evalMinEps   = flag.Float64("eval-min-eps", 0.001, "minimum epsilon in eval mode (prevents stuck agents)")
+		evalMinEps   = flag.Float64("eval-min-eps", 0, "minimum epsilon in eval mode (0=greedy, prevents stuck agents)")
 
 		// Airport generation - Grid dimensions (in meters/cells)
 		zOutW  = flag.Int("zoutw", 15, "outside zone width in cells")

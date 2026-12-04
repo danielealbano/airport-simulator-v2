@@ -11,7 +11,6 @@ import (
 	"github.com/born-ml/born/autodiff"
 	"github.com/born-ml/born/backend/cpu"
 	born_nn "github.com/born-ml/born/nn"
-	"github.com/born-ml/born/optim"
 	"github.com/born-ml/born/tensor"
 
 	"github.com/danielealbano/airport-simulator/pkg/agent"
@@ -25,7 +24,7 @@ type BornBackend = *autodiff.Backend[*cpu.Backend]
 type QNet struct {
 	backend   BornBackend
 	model     *born_nn.Sequential[BornBackend]
-	optimizer *optim.Adam[BornBackend]
+	optimizer *Adam[BornBackend]
 	lr        float32
 	useGPU    bool
 }
@@ -54,7 +53,7 @@ func NewQNet(lr float32, useGPU bool) *QNet {
 	)
 
 	// Create optimizer
-	optimizer := optim.NewAdam(model.Parameters(), optim.AdamConfig{
+	optimizer := NewAdam(model.Parameters(), AdamConfig{
 		LR:    lr,
 		Betas: [2]float32{0.9, 0.999},
 	}, backend)
@@ -339,8 +338,8 @@ func (q *QNet) copyWeightsFrom(src *QNet) {
 	}
 }
 
-// Save saves the model to disk.
-// Uses JSON format to serialize weights for portability.
+// Save saves the model and Adam optimizer state to disk.
+// Uses JSON format to serialize weights and optimizer state for portability.
 func (q *QNet) Save(path string, epoch int) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -354,12 +353,29 @@ func (q *QNet) Save(path string, epoch int) error {
 		copy(weights[i], p.Tensor().Data())
 	}
 
+	// Extract Adam state (t, m, v)
+	adamState := q.optimizer.StateDict()
+	adamStateJSON := make(map[string]interface{})
+	for k, raw := range adamState {
+		shape := raw.Shape()
+		shapeInts := make([]int, len(shape))
+		copy(shapeInts, shape)
+		data := raw.AsFloat32()
+		dataCopy := make([]float32, len(data))
+		copy(dataCopy, data)
+		adamStateJSON[k] = map[string]interface{}{
+			"shape": shapeInts,
+			"data":  dataCopy,
+		}
+	}
+
 	// Create checkpoint data
 	checkpoint := map[string]interface{}{
-		"epoch":   epoch,
-		"lr":      q.lr,
-		"use_gpu": q.useGPU,
-		"weights": weights,
+		"epoch":      epoch,
+		"lr":         q.lr,
+		"use_gpu":    q.useGPU,
+		"weights":    weights,
+		"adam_state": adamStateJSON,
 	}
 
 	data, err := json.Marshal(checkpoint)
@@ -376,6 +392,7 @@ func (q *QNet) Save(path string, epoch int) error {
 
 // Load loads a model from disk.
 // Returns the model, the epoch it was saved at, and any error.
+// Backward compatible: if adam_state is missing (legacy checkpoint), Adam starts fresh.
 func Load(path string, lr float32, useGPU bool) (*QNet, int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -415,6 +432,14 @@ func Load(path string, lr float32, useGPU bool) (*QNet, int, error) {
 		}
 	}
 
+	// Restore Adam state if present (backward compatible with old checkpoints)
+	if adamStateRaw, ok := checkpoint["adam_state"].(map[string]interface{}); ok {
+		stateDict := parseAdamStateDict(adamStateRaw, q.backend)
+		if len(stateDict) > 0 {
+			_ = q.optimizer.LoadStateDict(stateDict)
+		}
+	}
+
 	// Get epoch
 	epoch := 0
 	if e, ok := checkpoint["epoch"].(float64); ok {
@@ -422,6 +447,50 @@ func Load(path string, lr float32, useGPU bool) (*QNet, int, error) {
 	}
 
 	return q, epoch, nil
+}
+
+// parseAdamStateDict converts JSON map back to map[string]*tensor.RawTensor.
+func parseAdamStateDict(raw map[string]interface{}, backend BornBackend) map[string]*tensor.RawTensor {
+	stateDict := make(map[string]*tensor.RawTensor)
+
+	for k, v := range raw {
+		m, ok := v.(map[string]interface{})
+		if !ok {
+			continue
+		}
+
+		shapeRaw, ok := m["shape"].([]interface{})
+		if !ok {
+			continue
+		}
+		dataRaw, ok := m["data"].([]interface{})
+		if !ok {
+			continue
+		}
+
+		shape := make(tensor.Shape, len(shapeRaw))
+		for i, d := range shapeRaw {
+			if f, ok := d.(float64); ok {
+				shape[i] = int(f)
+			}
+		}
+
+		data := make([]float32, len(dataRaw))
+		for i, d := range dataRaw {
+			if f, ok := d.(float64); ok {
+				data[i] = float32(f)
+			}
+		}
+
+		rawTensor, err := tensor.NewRaw(shape, tensor.Float32, tensor.CPU)
+		if err != nil {
+			continue
+		}
+		copy(rawTensor.AsFloat32(), data)
+		stateDict[k] = rawTensor
+	}
+
+	return stateDict
 }
 
 // Parameters returns the model parameters.

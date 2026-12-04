@@ -417,13 +417,12 @@ func LegalActions(agent *Agent, checker *LegalActionsChecker) []bool {
 		return legal
 	}
 
-	// Wait is only legal in Full phase AND not outside the airport AND after entering
-	// In Checkin/Security/Gate phases, agent must make progress (no idle waiting)
-	// Outside the airport, agent must enter (no waiting at drop-off)
-	// At entrance but not entered yet, agent must complete entering first
-	if checker.Phase == PhaseFull && agent.Zone != airport.ZoneOutside && agent.Stage != StageToEntrance {
-		legal[ActWait] = true
-	}
+	// TEMPORARY: ActWait is always illegal for testing purposes.
+	// Original logic: Wait is only legal in Full phase AND not outside the airport AND after entering.
+	// if checker.Phase == PhaseFull && agent.Zone != airport.ZoneOutside && agent.Stage != StageToEntrance {
+	// 	legal[ActWait] = true
+	// }
+	_ = checker // Suppress unused warning while ActWait logic is disabled
 
 	// Stage progression actions - restricted by curriculum phase
 	// PhaseCheckin: only ActEnterAirport, ActCheckin

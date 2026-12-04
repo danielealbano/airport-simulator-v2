@@ -38,6 +38,9 @@ type Trainer struct {
 	outDir    string
 	seed      int64
 	tickAccum float64 // accumulator for fractional ticks per frame
+
+	// ForwardBatchFn allows injection for testing (nil = use QNet.ForwardBatch)
+	ForwardBatchFn func(batch [][]float32) [][]float32
 }
 
 // TrainerCfg holds training-specific configuration.
@@ -68,7 +71,7 @@ type TrainerCfg struct {
 	EvalOnly     bool    // Run only eval episodes (no training, no replay)
 	EvalEvery    int     // Run eval every N episodes (0 = disabled)
 	EvalEpisodes int     // Number of eval episodes per cycle
-	EvalMinEps   float64 // Minimum epsilon in eval mode (default 0.001 to break ties/loops)
+	EvalMinEps   float64 // Minimum epsilon in eval mode (default 0 for fully greedy)
 
 	// Checkpoints
 	SaveEvery int
@@ -128,5 +131,23 @@ func (s *QValueStats) Avg() float32 {
 		return 0
 	}
 	return s.Sum / float32(s.Count)
+}
+
+// decisionKind distinguishes queue-abandon from idle decisions.
+type decisionKind uint8
+
+const (
+	decisionKindQueue decisionKind = iota
+	decisionKindIdle
+)
+
+// batchDecision tracks a pending decision for iterative batching.
+type batchDecision struct {
+	agentIdx int          // Index in simEnv.Agents (for ordering)
+	kind     decisionKind // Queue abandon or idle decision
+	legal    []bool       // Legal actions at obs computation time
+	obs      []float32    // Observation vector
+	qvals    []float32    // Q-values from ForwardBatch (filled in batch phase)
+	act      int          // Selected action (filled after epsilon-greedy)
 }
 

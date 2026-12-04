@@ -190,6 +190,8 @@ func TestLegalActions_EarlyPhase(t *testing.T) {
 }
 
 func TestLegalActions_WaitOnlyInLatePhases(t *testing.T) {
+	// TEMPORARY: ActWait is always illegal for testing purposes.
+	// All assertions updated to reflect this.
 	a := &Agent{Zone: airport.ZoneAirside, Stage: StageToGate}
 
 	// Wait NOT legal in Checkin phase
@@ -213,12 +215,12 @@ func TestLegalActions_WaitOnlyInLatePhases(t *testing.T) {
 		t.Error("wait should NOT be legal in PhaseGate")
 	}
 
-	// Wait IS legal in Full phase (need airport for POI checks)
+	// TEMPORARY: ActWait is always illegal for testing - normally would be legal in PhaseFull
 	ap := airport.Generate(airport.DefaultGenerateCfg())
 	checker = &LegalActionsChecker{Phase: PhaseFull, Airport: ap}
 	legal = LegalActions(a, checker)
-	if !legal[ActWait] {
-		t.Error("wait SHOULD be legal in PhaseFull")
+	if legal[ActWait] {
+		t.Error("wait should NOT be legal (ActWait temporarily disabled)")
 	}
 }
 
@@ -395,6 +397,8 @@ func TestAction_TargetNodeType_ChoiceActions(t *testing.T) {
 }
 
 func TestLegalActions_WaitNotLegalOutside(t *testing.T) {
+	// TEMPORARY: ActWait is always illegal for testing purposes.
+	// All assertions updated to reflect this.
 	cfg := airport.DefaultGenerateCfg()
 	ap := airport.Generate(cfg)
 
@@ -410,20 +414,20 @@ func TestLegalActions_WaitNotLegalOutside(t *testing.T) {
 		t.Error("ActEnterAirport should be legal in outside zone")
 	}
 
-	// But wait IS legal inside the airport (landside)
+	// TEMPORARY: ActWait is always illegal - normally would be legal in landside
 	a.Zone = airport.ZoneLandside
 	a.Stage = StageToCheckin
 	legal = LegalActions(a, checker)
-	if !legal[ActWait] {
-		t.Error("ActWait should be legal in ZoneLandside during PhaseFull")
+	if legal[ActWait] {
+		t.Error("ActWait should NOT be legal (ActWait temporarily disabled)")
 	}
 
-	// And wait IS legal inside the airport (airside)
+	// TEMPORARY: ActWait is always illegal - normally would be legal in airside
 	a.Zone = airport.ZoneAirside
 	a.Stage = StageToGate
 	legal = LegalActions(a, checker)
-	if !legal[ActWait] {
-		t.Error("ActWait should be legal in ZoneAirside during PhaseFull")
+	if legal[ActWait] {
+		t.Error("ActWait should NOT be legal (ActWait temporarily disabled)")
 	}
 }
 

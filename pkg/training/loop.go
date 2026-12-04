@@ -147,13 +147,10 @@ func (t *Trainer) runEpisode(ep int, phase agent.CurriculumPhase, isEval bool) E
 	}
 
 	// Calculate epsilon: training uses decay schedule, eval uses minimum epsilon
-	// Using a small minimum epsilon (default 0.001) for eval prevents getting stuck when Q-values are equal
+	// Setting eval epsilon to 0 gives fully greedy behavior
 	var eps float32
 	if isEval {
 		eps = float32(t.TrainCfg.EvalMinEps)
-		if eps <= 0 {
-			eps = 0.001 // Default minimum epsilon for eval
-		}
 	} else {
 		eps = t.calculateEpsilon(totalEp)
 	}
@@ -218,17 +215,10 @@ func (t *Trainer) runSimulationLoop(
 			// Tick environment with consistent dt
 			simEnv.Tick(dt, t.NeedsCfg, t.RewardCfg)
 
-			// Process all agents
-			for i := range simEnv.Agents {
-				a := &simEnv.Agents[i]
-				if a.Done {
-					continue
-				}
-
-				ret, decisions := t.processAgent(a, simEnv, ap, phase, eps, dt, isEval, &qstats)
-				epReturn += ret
-				epDecisions += decisions
-			}
+			// Process all agents using batched inference for efficiency
+			ret, decisions := t.processAgentsBatched(simEnv, ap, phase, eps, dt, isEval, &qstats)
+			epReturn += ret
+			epDecisions += decisions
 
 			if simEnv.AllDone() || simEnv.NowSec >= maxT {
 				break
@@ -366,6 +356,192 @@ func (t *Trainer) processAgent(
 	if a.IsIdle() {
 		t.handleIdleDecision(a, simEnv, ap, phase, eps, isEval, qstats)
 		decisions++
+	}
+
+	return ret, decisions
+}
+
+// processAgentsBatched handles all agents' tick using batched NN inference.
+// Uses iterative conflict resolution: if an action becomes illegal after
+// earlier agents' decisions, the agent is re-evaluated with fresh obs/legal.
+// This preserves sequential semantics while enabling batched forward passes.
+func (t *Trainer) processAgentsBatched(
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	eps float32,
+	dt float32,
+	isEval bool,
+	qstats *QValueStats,
+) (float32, int) {
+	ret := float32(0)
+	decisions := 0
+
+	// Phase 1: Non-NN processing (reward tick + task completion) for all agents
+	for i := range simEnv.Agents {
+		a := &simEnv.Agents[i]
+		if a.Done {
+			continue
+		}
+
+		// Reward tick
+		rt := simEnv.RewardTick(a, t.RewardCfg, dt, phase)
+		ret += rt
+		a.Score += rt
+		if a.HasPending {
+			a.PendingR += rt
+			a.PendingT += dt
+		}
+
+		// Task completion
+		if a.Task.Active && a.Task.RemainSec <= 0 && !a.Walking.Active {
+			taskRet := t.handleTaskCompletion(a, simEnv, ap, phase, isEval)
+			ret += taskRet
+		}
+	}
+
+	// Phase 2: Collect decision points in agent index order
+	// Track which agents already have a pending decision to avoid duplicates
+	pending := make([]*batchDecision, 0, len(simEnv.Agents))
+	hasDecision := make(map[int]bool, len(simEnv.Agents))
+
+	for i := range simEnv.Agents {
+		a := &simEnv.Agents[i]
+		if a.Done {
+			continue
+		}
+
+		// Queue abandonment decision (check if due)
+		// This mirrors the sequential flow: check queue first, then idle
+		if a.IsInQueue() && simEnv.CanAbandonQueue(a) {
+			a.QueueTickCounter++
+			if a.QueueTickCounter >= agent.QueueDecisionInterval {
+				a.QueueTickCounter = 0
+
+				checker := t.makeChecker(a, simEnv, ap, phase)
+				legal := agent.LegalActions(a, checker)
+				obs := simEnv.Observe(a, legal)
+
+				pending = append(pending, &batchDecision{
+					agentIdx: i,
+					kind:     decisionKindQueue,
+					legal:    legal,
+					obs:      obs,
+				})
+				hasDecision[i] = true
+			}
+		}
+
+		// Idle decision - only if we didn't already collect a queue decision
+		// In sequential mode, queue decision changes agent state before idle check,
+		// so we skip idle check if queue decision was collected
+		if !hasDecision[i] && a.IsIdle() {
+			checker := t.makeChecker(a, simEnv, ap, phase)
+			legal := agent.LegalActions(a, checker)
+			obs := simEnv.Observe(a, legal)
+
+			pending = append(pending, &batchDecision{
+				agentIdx: i,
+				kind:     decisionKindIdle,
+				legal:    legal,
+				obs:      obs,
+			})
+			hasDecision[i] = true
+		}
+	}
+
+	if len(pending) == 0 {
+		return ret, decisions
+	}
+
+	// Phase 3: Iterative batch loop with conflict resolution
+	maxIter := maxInt(1, len(simEnv.Agents)/4)
+
+	for iter := 0; iter < maxIter && len(pending) > 0; iter++ {
+		// Batch forward for all pending decisions
+		batch := make([][]float32, len(pending))
+		for i, d := range pending {
+			batch[i] = d.obs
+		}
+		qBatch := t.forwardBatch(batch)
+
+		// Safety check
+		if qBatch == nil || len(qBatch) != len(pending) {
+			// Fallback: force ActWait for all remaining
+			for _, d := range pending {
+				a := &simEnv.Agents[d.agentIdx]
+				a.LogDebug(simEnv.NowSec, "⚠ ForwardBatch failed, forcing WAIT")
+			}
+			break
+		}
+
+		// Assign Q-values and select actions
+		for i, d := range pending {
+			d.qvals = qBatch[i]
+			d.act = nn.EpsilonGreedy(d.qvals, d.legal, eps, t.Rng)
+		}
+
+		// Apply decisions sequentially, collect conflicts for retry
+		retry := make([]*batchDecision, 0, len(pending)/4)
+
+		for _, d := range pending {
+			a := &simEnv.Agents[d.agentIdx]
+
+			// Revalidate legality against current env state
+			curChecker := t.makeChecker(a, simEnv, ap, phase)
+			curLegal := agent.LegalActions(a, curChecker)
+
+			// Check if chosen action is still legal
+			actionLegal := d.act >= 0 && d.act < len(curLegal) && curLegal[d.act]
+
+			if !actionLegal {
+				// Action became illegal - recompute obs and retry
+				curObs := simEnv.Observe(a, curLegal)
+				d.legal = curLegal
+				d.obs = curObs
+				retry = append(retry, d)
+				continue
+			}
+
+			// Apply the decision
+			switch d.kind {
+			case decisionKindQueue:
+				if t.applyQueueDecision(a, simEnv, ap, phase, isEval, qstats, d.legal, d.obs, d.qvals, d.act) {
+					decisions++
+				}
+			case decisionKindIdle:
+				t.applyIdleDecision(a, simEnv, ap, phase, isEval, qstats, d.legal, d.obs, d.qvals, d.act)
+				decisions++
+			}
+		}
+
+		pending = retry
+	}
+
+	// Handle any remaining decisions that couldn't be resolved
+	for _, d := range pending {
+		a := &simEnv.Agents[d.agentIdx]
+		a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ Max iter reached, forcing WAIT (was trying %s)", agent.Action(d.act).String()))
+
+		// Force ActWait - recompute obs/legal for consistency
+		curChecker := t.makeChecker(a, simEnv, ap, phase)
+		curLegal := agent.LegalActions(a, curChecker)
+		curObs := simEnv.Observe(a, curLegal)
+
+		// ActWait should always be legal in PhaseFull when inside airport
+		waitAct := int(agent.ActWait)
+		if waitAct < len(curLegal) && curLegal[waitAct] {
+			switch d.kind {
+			case decisionKindQueue:
+				// For queue decisions, only count if actually abandoned
+				// Using ActWait means staying in queue, so no abandon
+				// Just don't count as a decision
+			case decisionKindIdle:
+				t.applyIdleDecision(a, simEnv, ap, phase, isEval, qstats, curLegal, curObs, d.qvals, waitAct)
+				decisions++
+			}
+		}
+		// If ActWait isn't legal (outside airport, early phase), skip - agent stays in current state
 	}
 
 	return ret, decisions
@@ -559,6 +735,122 @@ func (t *Trainer) handleIdleDecision(
 	t.GlobalDecisions++
 }
 
+// applyQueueDecision applies a queue abandonment decision with precomputed values.
+// This is the core logic extracted from handleQueueDecision for batched processing.
+// Returns true if the agent abandoned the queue (took a different action).
+func (t *Trainer) applyQueueDecision(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	isEval bool,
+	qstats *QValueStats,
+	legal []bool,
+	obs []float32,
+	qvals []float32,
+	act int,
+) bool {
+	qstats.Update(qvals, legal)
+
+	// If chosen action is same as current task, don't abandon
+	if agent.Action(act) == a.Task.Action {
+		return false
+	}
+
+	// Log queue abandonment
+	abandonedAction := a.Task.Action
+	abandonedNode := a.Task.TargetNode
+	waitedSec := simEnv.NowSec - a.Task.StartedAtSec
+
+	// Abandon queue (applies penalty to a.Score internally)
+	penalty := simEnv.AbandonQueue(a, t.RewardCfg)
+
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("⚠ ABANDONED %s@%d after %.0fs in queue → switching to %s | score=%.2f | H=%.0f%% T=%.0f%% P=%.0f%% Po=%.0f%% Ti=%.0f%% S=%.0f%% Pa=%.0f%%",
+		abandonedAction.String(), abandonedNode, waitedSec, agent.Action(act).String(), a.Score,
+		a.Needs.Hunger*100, a.Needs.Thirst*100, a.Needs.Pee*100,
+		a.Needs.Poo*100, a.Needs.Tired*100, a.Needs.Social*100, a.Needs.Panic*100))
+
+	if a.HasPending {
+		a.PendingR += penalty
+		if !isEval {
+			t.addTransition(a, simEnv, ap, phase, false)
+		} else {
+			a.HasPending = false
+			a.PendingR = 0
+			a.PendingT = 0
+		}
+	}
+
+	// Check if this is a continuation (same destination) vs a new decision
+	targetNode := simEnv.ChooseTargetForAction(a, agent.Action(act))
+	isContinuation := a.IntendedDestination == targetNode &&
+		targetNode != -1 &&
+		targetNode != a.PosNode
+
+	// Only apply repetition penalty for NEW decisions, not continuations
+	if !isContinuation {
+		t.applyRepetitionPenalty(a, agent.Action(act))
+	}
+
+	// Apply destination change penalty if agent was walking somewhere but changed mind
+	t.applyDestChangePenalty(a, simEnv.NowSec, isContinuation)
+
+	// Start new task
+	t.startNewTask(a, simEnv, ap, agent.Action(act), obs, legal)
+	t.GlobalDecisions++
+
+	return true
+}
+
+// applyIdleDecision applies an idle decision with precomputed values.
+// This is the core logic extracted from handleIdleDecision for batched processing.
+func (t *Trainer) applyIdleDecision(
+	a *agent.Agent,
+	simEnv *env.Env,
+	ap *airport.Airport,
+	phase agent.CurriculumPhase,
+	isEval bool,
+	qstats *QValueStats,
+	legal []bool,
+	obs []float32,
+	qvals []float32,
+	act int,
+) {
+	qstats.Update(qvals, legal)
+	targetNode := simEnv.ChooseTargetForAction(a, agent.Action(act))
+
+	// Continuation = same destination, still walking toward it (not a new decision)
+	isContinuation := a.IntendedDestination == targetNode &&
+		targetNode != -1 &&
+		targetNode != a.PosNode
+
+	a.LogDebug(simEnv.NowSec, fmt.Sprintf("decision: %s → node %d (at node %d, continuation=%v)",
+		agent.Action(act).String(), targetNode, a.PosNode, isContinuation))
+
+	// Only apply repetition penalty for NEW decisions, not continuations
+	if !isContinuation {
+		t.applyRepetitionPenalty(a, agent.Action(act))
+	}
+
+	// Apply destination change penalty if agent was walking somewhere but changed mind
+	t.applyDestChangePenalty(a, simEnv.NowSec, isContinuation)
+
+	// Record transition for every decision point (including continuations)
+	// Skip in eval mode
+	if a.HasPending {
+		if !isEval {
+			t.addTransition(a, simEnv, ap, phase, false)
+		} else {
+			a.HasPending = false
+			a.PendingR = 0
+			a.PendingT = 0
+		}
+	}
+
+	t.startNewTask(a, simEnv, ap, agent.Action(act), obs, legal)
+	t.GlobalDecisions++
+}
+
 // startNewTask initiates a task for an agent.
 // If walking is required, the task (and queue join) is deferred until arrival.
 func (t *Trainer) startNewTask(
@@ -722,6 +1014,18 @@ func (t *Trainer) makeChecker(
 			return simEnv.CandidateCount(a, nodeType)
 		},
 	}
+}
+
+// forwardBatch runs a batched forward pass through the Q-network.
+// Uses ForwardBatchFn if set (for testing), otherwise uses QNet.ForwardBatch.
+func (t *Trainer) forwardBatch(batch [][]float32) [][]float32 {
+	if len(batch) == 0 {
+		return nil
+	}
+	if t.ForwardBatchFn != nil {
+		return t.ForwardBatchFn(batch)
+	}
+	return t.QNet.ForwardBatch(batch)
 }
 
 // maybeTrainStep performs a training step if conditions are met.

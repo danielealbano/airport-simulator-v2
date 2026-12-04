@@ -78,10 +78,10 @@ func DefaultRewardCfg() RewardCfg {
 		TimePenaltyPerSec: 0.0005, // Reduced: ~1.8 penalty per hour
 
 		// Need penalties (continuous: penalty = weight * need^power per second)
-		NeedPenaltyHunger: 0.008, // Low - being hungry isn't terrible
-		NeedPenaltyThirst: 0.010, // Low - being thirsty is tolerable
-		NeedPenaltyPee:    0.015, // Medium - can hold it but uncomfortable
-		NeedPenaltyPoo:    0.020, // Medium - more urgent than pee
+		NeedPenaltyHunger: 0.010, // Low - being hungry isn't terrible
+		NeedPenaltyThirst: 0.020, // Medium - being thirsty is uncomfortable
+		NeedPenaltyPee:    0.030, // High - can hold it but very uncomfortable
+		NeedPenaltyPoo:    0.045, // Highest - most urgent physical need
 		NeedPenaltyTired:  0.005, // Very low - being tired is normal
 		NeedPenaltySocial: 0.003, // Minimal - social needs aren't urgent
 		NeedPenaltyPanic:  0.010, // Reduced from 0.025 - prevent panic from dominating training
@@ -124,8 +124,8 @@ func DefaultRewardCfg() RewardCfg {
 		RepetitionPenalty:   -1.0, // Penalty for repeating same action type excessively
 		RepetitionThreshold: 5,    // 5 repetitions before penalty applies
 
-		DestChangePenalty:     -0.5,  // Soft penalty per change above threshold
-		DestChangeThreshold:   3,     // Allow 3 changes before penalty
+		DestChangePenalty:     -1.0, // Penalty per change above threshold
+		DestChangeThreshold:   1,   // Allow 1 change before penalty
 		DestChangeWindowSec:   180.0, // 3 minute window
 		DestChangeScaleFactor: 1.2,   // Gentle escalation
 	}

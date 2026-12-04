@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { TimelineEntryDTO, IncompleteEventDTO, WalkingEventDTO, NeedsDTO, TaskDTO } from '../types';
-import { getActionDisplayInfo, getProgressInfoByStage } from '../utils/actions';
+import { getActionDisplayInfo, getActionIndex, getProgressInfoByStage } from '../utils/actions';
 import { ScoreChart } from './ScoreChart';
 
 interface AgentTimelineProps {
@@ -597,6 +597,14 @@ export function AgentTimeline({ timeline, walkingEvents, incompleteEvents, curre
                 <div className="flex items-center gap-1 text-xs mb-1">
                   <span>{info.icon}</span>
                   <span style={{ color: info.color }}>{info.label}</span>
+                  {getActionIndex(event.action) !== null && (
+                    <span 
+                      className="text-[10px] px-1 rounded bg-[var(--bg-tertiary)] font-mono"
+                      style={{ color: info.color }}
+                    >
+                      #{getActionIndex(event.action)}
+                    </span>
+                  )}
                   <span className="text-[10px] text-[var(--text-secondary)]">@{event.targetNode}</span>
                 </div>
                 <div className="text-[10px] text-[var(--text-secondary)] mb-2">

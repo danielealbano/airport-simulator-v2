@@ -58,6 +58,8 @@ type nodeCandidate struct {
 
 // GetTopCandidates returns the top N nearest nodes of a given type, sorted by distance.
 // Filters out unreachable nodes and nodes with full queues.
+// STABILITY: If agent has an IntendedDestination of matching type, returns ONLY that
+// destination. This makes index 1/2 illegal, forcing the agent to commit to their choice.
 func (e *Env) GetTopCandidates(a *agent.Agent, nodeType airport.NodeType, n int) []int {
 	nodes := e.Airport.GetNodesByTypeZone(a.Zone, nodeType)
 	if len(nodes) == 0 {
@@ -67,6 +69,24 @@ func (e *Env) GetTopCandidates(a *agent.Agent, nodeType airport.NodeType, n int)
 	// Skip capacity check if: queues disabled OR (queues+waits enabled AND allow-full)
 	skipCapacityCheck := !e.EnableQueues || (e.EnableQueueWait && e.AllowFullQueues)
 
+	// Check if IntendedDestination is valid for this node type
+	if a.IntendedDestination >= 0 && a.IntendedDestination < len(e.Airport.Nodes) {
+		intendedNode := e.Airport.Nodes[a.IntendedDestination]
+		if intendedNode.Type == nodeType {
+			// Verify reachable
+			dist := e.Airport.Distance(a.PosNode, a.IntendedDestination)
+			if !math.IsInf(float64(dist), 1) {
+				// Verify queue not full (unless capacity check skipped)
+				if skipCapacityCheck || !intendedNode.Type.HasCapacityLimit() ||
+					!e.Queues.IsQueueFull(a.IntendedDestination, intendedNode.Capacity) {
+					// Return ONLY the intended destination - this makes _1/_2 illegal
+					return []int{a.IntendedDestination}
+				}
+			}
+		}
+	}
+
+	// No valid intended destination - return top N by distance
 	candidates := make([]nodeCandidate, 0, len(nodes))
 	for _, id := range nodes {
 		dist := e.Airport.Distance(a.PosNode, id)
@@ -106,10 +126,30 @@ func (e *Env) GetTopCandidates(a *agent.Agent, nodeType airport.NodeType, n int)
 
 // CandidateCount returns how many candidates are available for a POI type.
 // Filters out unreachable nodes and nodes with full queues (if queue limits enabled).
+// STABILITY: If agent has an IntendedDestination of matching type, returns 1.
+// This makes index 1/2 illegal, forcing the agent to commit to their choice.
 func (e *Env) CandidateCount(a *agent.Agent, nodeType airport.NodeType) int {
 	// Skip capacity check if: queues disabled OR (queues+waits enabled AND allow-full)
 	skipCapacityCheck := !e.EnableQueues || (e.EnableQueueWait && e.AllowFullQueues)
 
+	// Check if IntendedDestination is valid for this node type
+	if a.IntendedDestination >= 0 && a.IntendedDestination < len(e.Airport.Nodes) {
+		intendedNode := e.Airport.Nodes[a.IntendedDestination]
+		if intendedNode.Type == nodeType {
+			// Verify reachable
+			dist := e.Airport.Distance(a.PosNode, a.IntendedDestination)
+			if !math.IsInf(float64(dist), 1) {
+				// Verify queue not full (unless capacity check skipped)
+				if skipCapacityCheck || !intendedNode.Type.HasCapacityLimit() ||
+					!e.Queues.IsQueueFull(a.IntendedDestination, intendedNode.Capacity) {
+					// Return 1 - only the intended destination is available
+					return 1
+				}
+			}
+		}
+	}
+
+	// No valid intended destination - count all available
 	nodes := e.Airport.GetNodesByTypeZone(a.Zone, nodeType)
 	count := 0
 	for _, id := range nodes {

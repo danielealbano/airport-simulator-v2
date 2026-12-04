@@ -74,3 +74,5 @@ func (a *Agent) AgeModifierPee() float32 {
 }
 
 
+
+

@@ -22,16 +22,64 @@ func randomNeeds(r *rand.Rand, smokerLevel float32) agent.Needs {
 	if smokerLevel > 0 {
 		smoke = util.Clamp01(r.Float32() * 0.1 * smokerLevel) // Max 10% for heavy smoker
 	}
+
+	// Generate hunger/thirst pair with at least 10% separation
+	hunger := r.Float32() * 0.5 // 0-50%
+	thirst := randomSeparatedValue(r, hunger, 0.1, 0.5)
+
+	// Generate pee/poo pair with at least 10% separation
+	pee := r.Float32() * 0.5 // 0-50%
+	poo := randomSeparatedValue(r, pee, 0.1, 0.5)
+
 	return agent.Needs{
-		Hunger: util.Clamp01(r.Float32() * 0.1), // Max 10%
-		Thirst: util.Clamp01(r.Float32() * 0.1), // Max 10%
-		Pee:    util.Clamp01(r.Float32() * 0.1), // Max 10%
-		Poo:    util.Clamp01(r.Float32() * 0.1), // Max 10%
-		Tired:  util.Clamp01(r.Float32() * 0.1), // Max 10%
-		Social: util.Clamp01(r.Float32() * 0.1), // Max 10%
+		Hunger: util.Clamp01(hunger),
+		Thirst: util.Clamp01(thirst),
+		Pee:    util.Clamp01(pee),
+		Poo:    util.Clamp01(poo),
+		Tired:  util.Clamp01(r.Float32() * 0.5), // 0-50%
+		Social: util.Clamp01(r.Float32() * 0.1), // 0-10% (unchanged)
 		Panic:  0,                               // Always 0 at start
 		Smoke:  smoke,
 	}
+}
+
+// randomSeparatedValue generates a value in [0, maxVal] that differs from ref by at least minSep.
+// The value will be either <= ref-minSep or >= ref+minSep.
+func randomSeparatedValue(r *rand.Rand, ref, minSep, maxVal float32) float32 {
+	lowMax := ref - minSep  // Upper bound of low range
+	highMin := ref + minSep // Lower bound of high range
+
+	// Calculate available ranges
+	lowRange := lowMax        // [0, lowMax]
+	highRange := maxVal - highMin // [highMin, maxVal]
+
+	// Handle edge cases
+	if lowRange <= 0 && highRange <= 0 {
+		// ref is near the middle, no valid range - just return something different
+		if ref > maxVal/2 {
+			return 0
+		}
+		return maxVal
+	}
+
+	if lowRange <= 0 {
+		// Only high range available
+		return highMin + r.Float32()*highRange
+	}
+
+	if highRange <= 0 {
+		// Only low range available
+		return r.Float32() * lowMax
+	}
+
+	// Both ranges available - pick proportionally
+	totalRange := lowRange + highRange
+	if r.Float32()*totalRange < lowRange {
+		// Pick from low range [0, lowMax]
+		return r.Float32() * lowMax
+	}
+	// Pick from high range [highMin, maxVal]
+	return highMin + r.Float32()*highRange
 }
 
 func randomProfile(r *rand.Rand) agent.Profile {
